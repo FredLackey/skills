@@ -5,6 +5,18 @@ import { spawnSync } from 'node:child_process';
 import { repositoryIdentity, readGit } from './lib/repository-policy.mjs';
 import { expandHome } from './lib/wt-lib.mjs';
 
+const AI_TOOLS =
+  '(claude|anthropic|openai|chatgpt|gpt-?\\d|copilot|codex|gemini|cursor|kiro|amazon q|devin|aider|windsurf|codeium|tabnine|cody|sourcegraph|jules|bard)';
+const AI_ATTRIBUTION = [
+  new RegExp(`^\\s*co-authored-by:.*${AI_TOOLS}`, 'im'),
+  new RegExp(`^\\s*[\\w-]*(session|agent|assisted|generated)[\\w-]*:.*${AI_TOOLS}`, 'im'),
+  new RegExp(`generated (with|by|using) .*${AI_TOOLS}`, 'i'),
+  /noreply@anthropic\.com/i,
+  /claude\.(ai|com)\/code/i,
+  /^\s*claude-session:/im,
+  /\u{1F916}/u,
+];
+
 try {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
@@ -31,7 +43,16 @@ try {
       throw new Error(
         'Git author configuration differs from the repository identity.',
       );
-    const payload = fs.readFileSync(args.at(-1), 'utf8').split('\n\n')[0];
+    const signedObject = fs.readFileSync(args.at(-1), 'utf8');
+    // Company policy: no AI or harness attribution may ever reach a commit or
+    // tag. Refusing to sign blocks the commit, since every commit is signed.
+    const message = signedObject.slice(signedObject.indexOf('\n\n') + 2);
+    const attribution = AI_ATTRIBUTION.find((pattern) => pattern.test(message));
+    if (attribution)
+      throw new Error(
+        `Refusing to sign: the message contains AI or harness attribution (${attribution}). Remove every Co-Authored-By, session, or "Generated with" line naming an AI tool and commit again.`,
+      );
+    const payload = signedObject.split('\n\n')[0];
     const committer = payload.match(/^(?:committer|tagger) (.+) <([^>]+)> /m);
     if (
       !committer ||
