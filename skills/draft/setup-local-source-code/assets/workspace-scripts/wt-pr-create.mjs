@@ -24,13 +24,17 @@ import {
 
 export function usage() {
   return `Usage:
+  wt-pr-create.mjs --here {base-branch} --body-file {path} [options]
   wt-pr-create.mjs {client} {ticket} {base-branch} --body-file {path} [options]
   wt-pr-create.mjs {client} {ticket} {base-branch} \\
     --body-file-for {repo}={path} [--body-file-for {repo}={path} ...] [options]
 
-Pushes the ticket branch and creates a pull request for every repo worktree
-under the configured trees/{client}/{ticket} directory. The PR title is taken
-from the first commit and each PR body is read from a file.
+--here pushes the current branch of the repository containing the working
+directory (a primary clone, a worktree, or any checkout) and creates one pull
+request. The ticket form pushes the ticket branch and creates a pull request
+for every repo worktree under the configured trees/{client}/{ticket}
+directory. The PR title is taken from the first commit and each PR body is
+read from a file.
 
 Body options:
   --body-file {path}             Body used for every repo.
@@ -42,9 +46,10 @@ Other options:
   --dry-run   Validate and show the plan without authentication, pushes, or PRs.
   -h, --help  Show this help.
 
-The current branch in every repo must equal {ticket}, every worktree must be
-clean, and origin must use the SSH host (or a configured alias) of the account
-routed to its owner. Every host uses the same account and repository policy.
+In the ticket form the current branch in every repo must equal {ticket}. In
+both forms the checkout must be clean, must not be on the base branch, and
+origin must use the SSH host (or a configured alias) of the account routed to
+its owner. Every host uses the same account and repository policy.
 Existing open PRs for the same head/base pair are reported rather than duplicated.
 This command never fetches or merges pull requests.`;
 }
@@ -72,12 +77,14 @@ export function parseArgs(argv) {
     draft: false,
     dryRun: false,
     help: false,
+    here: false,
   };
   const positionals = [];
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '-h' || arg === '--help') options.help = true;
+    else if (arg === '--here') options.here = true;
     else if (arg === '--draft') options.draft = true;
     else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--body-file' || arg.startsWith('--body-file=')) {
@@ -111,11 +118,19 @@ export function parseArgs(argv) {
   }
 
   if (options.help) return options;
-  if (positionals.length !== 3)
-    throw new Error('Supply {client}, {ticket}, and {base-branch}.');
-  [options.client, options.ticket, options.base] = positionals;
-  assertSafeSegment(options.client, 'client');
-  assertSafeSegment(options.ticket, 'ticket');
+  if (options.here) {
+    if (positionals.length !== 1)
+      throw new Error('With --here, supply only {base-branch}.');
+    if (options.bodyFilesFor.length)
+      throw new Error('With --here, use --body-file.');
+    [options.base] = positionals;
+  } else {
+    if (positionals.length !== 3)
+      throw new Error('Supply {client}, {ticket}, and {base-branch}.');
+    [options.client, options.ticket, options.base] = positionals;
+    assertSafeSegment(options.client, 'client');
+    assertSafeSegment(options.ticket, 'ticket');
+  }
   if (
     !options.base ||
     options.base.startsWith('-') ||
@@ -179,18 +194,24 @@ function same(a, b) {
   return String(a).toLowerCase() === String(b).toLowerCase();
 }
 
-function preflightRepo(repoEntry, ticket, bodyFile, deps = {}) {
+function preflightRepo(repoEntry, ticket, bodyFile, deps = {}, base = null) {
   const gitFn = deps.git ?? git;
   const cwd = repoEntry.path;
   if (gitFn(['rev-parse', '--is-inside-work-tree'], { cwd }) !== 'true') {
     throw new Error(`${cwd} is not a git worktree.`);
   }
   const branch = gitFn(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd });
-  if (branch !== ticket) {
+  if (ticket !== null && branch !== ticket) {
     throw new Error(
       `${repoEntry.repo} is on branch "${branch}", expected ticket branch "${ticket}".`,
     );
   }
+  if (branch === 'HEAD')
+    throw new Error(`${repoEntry.repo} is not on a branch.`);
+  if (base !== null && branch === base)
+    throw new Error(
+      `${repoEntry.repo} is on the base branch "${base}"; create a topic branch first.`,
+    );
   const status = gitFn(['status', '--porcelain'], { cwd });
   if (status)
     throw new Error(
@@ -204,6 +225,15 @@ function preflightRepo(repoEntry, ticket, bodyFile, deps = {}) {
       `${repoEntry.repo} has an origin for a different repo: ${remote.org}/${remote.repo}.`,
     );
   }
+  const identity = resolveIdentity(remote.org, remote.host, remote.repo);
+  if (!originMatches(remoteUrl, remote.org, remote.repo, identity)) {
+    throw new Error(
+      `${remote.org}/${remote.repo} origin uses host "${remote.host}"; expected the ${identity.id} account's SSH host ` +
+        `"${identity.sshHost}"${identity.sshHostAliases?.length ? ` or an alias (${identity.sshHostAliases.join(', ')})` : ''}.`,
+    );
+  }
+  // A checkout used with --here may live anywhere; identity comes from its remote.
+  if (ticket === null) return { ...repoEntry, ...remote, branch, bodyFile, identity };
   const primaryDir = (
     deps.getPrimaryRepoDirFromWorktree ?? getPrimaryRepoDirFromWorktree
   )(cwd);
@@ -223,13 +253,6 @@ function preflightRepo(repoEntry, ticket, bodyFile, deps = {}) {
     ) !== fs.realpathSync(primaryDir)
   )
     throw new Error('Origin does not match the primary clone path.');
-  const identity = resolveIdentity(remote.org, remote.host, remote.repo);
-  if (!originMatches(remoteUrl, remote.org, remote.repo, identity)) {
-    throw new Error(
-      `${remote.org}/${remote.repo} origin uses host "${remote.host}"; expected the ${identity.id} account's SSH host ` +
-        `"${identity.sshHost}"${identity.sshHostAliases?.length ? ` or an alias (${identity.sshHostAliases.join(', ')})` : ''}.`,
-    );
-  }
   return { ...repoEntry, ...remote, branch, bodyFile, identity };
 }
 
@@ -282,6 +305,24 @@ export function main(argv = process.argv.slice(2), deps = {}) {
     throw new Error(`Invalid base branch: ${JSON.stringify(options.base)}.`);
   }
 
+  if (options.here) {
+    const gitFn = deps.git ?? git;
+    const top = gitFn(['rev-parse', '--show-toplevel'], {
+      cwd: deps.cwd ?? process.cwd(),
+    });
+    const remote = parseRepositoryRemote(
+      gitFn(['remote', 'get-url', 'origin'], { cwd: top }),
+    );
+    const entry = { path: top, repo: remote.repo };
+    const [bodyFile] = resolveBodyFiles(
+      [entry],
+      options,
+      deps.cwd ?? process.cwd(),
+    ).values();
+    const repo = preflightRepo(entry, null, bodyFile, deps, options.base);
+    return publishAll([repo], options, deps, log, warn);
+  }
+
   assertNoCaseCollisions();
   const tickets = (deps.listTicketFolders ?? listTicketFolders)();
   const matches = tickets.filter(
@@ -309,7 +350,13 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   );
   // Complete every local check before performing authentication or any remote mutation.
   const repos = ticket.repos.map((repo) =>
-    preflightRepo(repo, options.ticket, bodies.get(repo.repo), deps),
+    preflightRepo(
+      repo,
+      options.ticket,
+      bodies.get(repo.repo),
+      deps,
+      options.base,
+    ),
   );
 
   const keys = repos.map((repo) =>
@@ -317,10 +364,13 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   );
   if (new Set(keys).size !== keys.length)
     throw new Error('Duplicate repository identity in ticket.');
+  return publishAll(repos, options, deps, log, warn);
+}
 
+function publishAll(repos, options, deps, log, warn) {
   if (options.dryRun) {
     log(
-      `Validated ${repos.length} repo worktree(s); no fetch, push, or PR creation performed.`,
+      `Validated ${repos.length} repo checkout(s); no fetch, push, or PR creation performed.`,
     );
     for (const repo of repos) {
       log(

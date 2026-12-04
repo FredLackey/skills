@@ -7,9 +7,10 @@
 //
 // Location: $SOURCE_WORKSPACE_CONFIG, or ~/.config/source-workspace/config.json.
 //
-// Routing is explicit and fails closed. Every repository owner (organization
-// or user) must be routed to exactly one account on its host. An unrouted
-// owner is an error that names the command to add a route; nothing is guessed.
+// Routing is explicit. Routed owners and exact repositories select their
+// account. An optional `defaultAccount` supplies the identity for everything
+// else (unrouted owners, forks, remote-less repositories). Without one, an
+// unrouted owner is an error that names the command to add a route.
 
 import fs from 'node:fs';
 import { nodeExecutable } from './runtime.mjs';
@@ -73,9 +74,8 @@ export function normalizeConfig(raw) {
     fail(
       'version must be 2; prepare a preserved configuration migration before installing updated helpers.',
     );
-  if ('defaultIdentity' in raw || 'defaultAccount' in raw) {
-    fail('default accounts are not supported; route every owner explicitly.');
-  }
+  if ('defaultIdentity' in raw)
+    fail('defaultIdentity is not supported; use defaultAccount.');
   const sourceRoot = text(raw.sourceRoot ?? '~/Source', 'sourceRoot');
   if (/["\\]/.test(sourceRoot))
     fail('sourceRoot must not contain quotes or backslashes.');
@@ -186,6 +186,12 @@ export function normalizeConfig(raw) {
     };
   }
   if (!Object.keys(accounts).length) fail('at least one account is required.');
+  let defaultAccount = null;
+  if (raw.defaultAccount !== undefined && raw.defaultAccount !== null) {
+    defaultAccount = text(raw.defaultAccount, 'defaultAccount');
+    if (!accounts[defaultAccount])
+      fail(`defaultAccount names an unknown account: ${defaultAccount}`);
+  }
 
   const routes = {};
   for (const host of Object.keys(hosts)) routes[host] = {};
@@ -268,6 +274,7 @@ export function normalizeConfig(raw) {
     machineName: machineName(raw.machineName),
     hosts,
     accounts,
+    defaultAccount,
     routes,
     repositories,
     ownerDirectories,
@@ -382,9 +389,22 @@ export function findIdentity(owner, host, repository) {
   return candidates[0] ?? null;
 }
 
+/** The default account's identity, or null when none is configured. */
+export function defaultIdentity() {
+  const { defaultAccount } = loadConfig();
+  return defaultAccount ? identityFor(defaultAccount) : null;
+}
+
+/**
+ * The routed identity for an owner. Unrouted owners fall back to the default
+ * account when it belongs to the same host (or no host is given).
+ */
 export function resolveIdentity(owner, host, repository) {
   const identity = findIdentity(owner, host, repository);
   if (identity) return identity;
+  const fallback = defaultIdentity();
+  if (fallback && (!host || fallback.host === String(host).toLowerCase()))
+    return fallback;
   throw new Error(
     `No route for owner "${owner}"${host ? ` on ${host}` : ''}; add one with wt-route.mjs add ${owner} {account} --host {host}.`,
   );

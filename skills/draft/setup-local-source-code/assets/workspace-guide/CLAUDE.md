@@ -26,12 +26,14 @@ different hosts; never reuse the wrong clone.
 
 ## Rules
 
-- **Direct clones and repository work are allowed.** Clone specifically requested
-  repositories using the routed account's SSH alias. Work may happen in that
-  checkout; a ticket or worktree is optional. Preserve existing work.
-- **Ticket worktrees are optional isolation.** A ticket folder is a grouping
-  directory; each repository has its own worktree subfolder on the exact ticket
-  branch. `wt-create.mjs` is a convenience, not a mandatory cloning route.
+- **Work in the primary clone by default.** Clone with plain `git clone` into
+  `repos/{owner}/{repo}`; native Git configuration picks the account from the
+  remote. Branch, commit, push and open pull requests (`wt-pr-create.mjs
+  --here`) right there. Preserve existing work.
+- **Ticket worktrees are optional isolation.** Use them only when a task spans
+  several repositories or needs to run beside other work. A ticket folder is a
+  grouping directory; each repository has its own worktree subfolder on the
+  exact ticket branch. `wt-create.mjs` is a convenience, never a requirement.
 - **Local-only projects** live directly in `local/{kebab-case-slug}/` with no Git
   repository, commits, or publication unless that intent explicitly changes.
 - **Research reads, it doesn't change.** Research may read code in primary
@@ -59,7 +61,8 @@ All helpers are dependency-free Node.js scripts in `scripts/`. Every one accepts
 | `wt-sync.mjs {owner}/{repo} [--host {host}] [--strict] [--verify-branch {branch} [--commit {sha}]]` | Always fetches. Fast-forwards the primary's default branch only when the primary is clean and on that branch; otherwise reports why it skipped and changes nothing (exit 0, or 2 with `--strict`). `--verify-branch` requires `origin/{branch}` to equal the pushed commit (exit 3 on mismatch). |
 | `wt-list.mjs` | Lists ticket folders and the worktrees inside each. |
 | `wt-status.mjs` | Same, with clean/dirty and ahead/behind state. |
-| `wt-pr-create.mjs {client} {ticket} {base} --body-file {path} [--draft] [--dry-run]` | Validates every worktree in a ticket locally, then pushes each ticket branch and creates (or reuses) its pull request. Use repeated `--body-file-for {repo}={path}` for per-repo bodies. Never fetches or merges. |
+| `wt-pr-create.mjs --here {base} --body-file {path} [--draft] [--dry-run]` | From inside any checkout (normally the primary clone): validates it, pushes the current branch and creates (or reuses) its pull request. Never fetches or merges. |
+| `wt-pr-create.mjs {client} {ticket} {base} --body-file {path} [--draft] [--dry-run]` | Same for every worktree in a ticket. Use repeated `--body-file-for {repo}={path}` for per-repo bodies. |
 | `wt-remove.mjs {client} {ticket} {repo} [--delete-branch]` | Removes one clean worktree (`--all` instead of a repo removes the whole ticket). Refuses uncommitted changes. |
 | `wt-prune.mjs [--force]` | Always runs `git worktree prune` in every primary; reports directories under `trees/` that are no longer registered worktrees, and deletes them only with `--force`. |
 | `wt-open.mjs {client} {ticket}` | Opens the ticket folder in VS Code. |
@@ -72,9 +75,11 @@ All helpers are dependency-free Node.js scripts in `scripts/`. Every one accepts
 
 ## Accounts, identity and signing
 
-Every host/owner is routed explicitly to an account; exact repository exceptions
-and explicit local repository bindings take precedence. No host or personal
-account is an implicit fallback. Use `--host` when owner routing is ambiguous.
+Host/owner routes select an account; exact repository exceptions and explicit
+local repository bindings take precedence. The configuration's optional
+`defaultAccount` covers unrouted owners, forks and remote-less repositories;
+without it those stop until routed or bound. Use `--host` when owner routing is
+ambiguous.
 All hosts share the same workflow, layout, commands and rules; no provider-specific
 areas, comments or separate setup instructions.
 
@@ -86,11 +91,14 @@ keys; a persona may reuse its key across hosts. Never guess an account or move
 client credentials between identities.
 
 Native Git configuration enables SSH commit/tag signing globally. Repository
-remotes select name, email and signing key regardless of checkout location.
-Git-invoked transport and signing guards check endpoint routing and signing identity.
-Use `wt-identity.mjs bind {account}` for mixed-account or remote-less repositories;
-this creates an approved local identity include. Do not disable signing or use a
-global personal signer to work around missing or ambiguous configuration.
+remotes select name, email and signing key regardless of checkout location,
+through conditional includes; URL rewrites send transfers through the account's
+SSH alias. Plain `git` is all you need: never pass identity flags or `-c`
+overrides on the command line. The signing program refuses AI or harness
+attribution in commit and tag messages. Use `wt-identity.mjs bind {account}`
+for mixed-account repositories (or remote-less ones that should not use the
+default); this creates an approved local identity include. Do not disable
+signing to work around missing or ambiguous configuration.
 
 `wt-enforce-signing.mjs --dry-run` audits generated configuration and primary clones.
 The local allowed-signers file includes current and preserved historical trust.
@@ -102,7 +110,7 @@ signatures/approved signers require repository-side checks.
 When the configuration's `settings.commitAndPush` is `true`: any task that
 creates, deletes, or modifies more than one file in Git-backed work must be
 committed in every affected repository and pushed before the task is complete.
-Stage only the task's changes and push the current worktree branch. A local
+Stage only the task's changes and push the current branch. A local
 commit without a successful push does not complete the task. Never initialize
 Git or invent a remote for a directory that is not already a repository.
 
@@ -112,8 +120,12 @@ After every push, run the post-push check for that repository and require
 exit status 0:
 
 ```sh
-scripts/wt-sync.mjs {owner}/{repo} [--host {host}] --strict --verify-branch {ticket}
+scripts/wt-sync.mjs {owner}/{repo} [--host {host}] --strict --verify-branch {branch}
 ```
+
+This works whether the branch lives in the primary clone or in a ticket
+worktree: when the primary itself is clean on `{branch}`, the default branch is
+fast-forwarded in place without switching.
 
 A skipped fast-forward (exit 2) or a mismatched branch (exit 3) means the push
 is not complete. Resolve the cause; never discard changes in a primary clone to

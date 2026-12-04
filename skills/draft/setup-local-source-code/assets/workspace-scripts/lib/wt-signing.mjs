@@ -6,7 +6,12 @@ import path from 'node:path';
 import { validateIdentityKeys } from './key-policy.mjs';
 import { preserveBeforeWrite } from './preserve.mjs';
 import { fileURLToPath } from 'node:url';
-import { gitIncludeDir, identityFor, loadConfig } from './wt-config.mjs';
+import {
+  configPath,
+  gitIncludeDir,
+  identityFor,
+  loadConfig,
+} from './wt-config.mjs';
 import { git, gitOrNull } from './wt-lib.mjs';
 
 export const SIGNING_KEYS = [
@@ -16,11 +21,8 @@ export const SIGNING_KEYS = [
   'gpg.format',
   'commit.gpgsign',
   'tag.gpgsign',
-  'user.useconfigonly',
   'gpg.ssh.program',
   'gpg.ssh.allowedsignersfile',
-  'core.sshcommand',
-  'ssh.variant',
 ];
 
 function expandHome(value) {
@@ -46,12 +48,33 @@ export function expectedSettings(identity) {
     'gpg.format': 'ssh',
     'commit.gpgsign': 'true',
     'tag.gpgsign': 'true',
-    'user.useconfigonly': 'true',
     'gpg.ssh.program': path.join(gitIncludeDir(), 'ssh-sign'),
     'gpg.ssh.allowedsignersfile': path.join(gitIncludeDir(), 'allowed_signers'),
-    'core.sshcommand': `${shellQuote(loadConfig().settings.nodePath)} ${shellQuote(fileURLToPath(new URL('../wt-ssh.mjs', import.meta.url)))}`,
-    'ssh.variant': 'ssh',
   };
+}
+
+/** Original owner/repository spellings from the raw configuration, by lowercase coordinate. */
+function configuredSpellings() {
+  const spellings = new Map();
+  const add = (key, value) => {
+    const lower = key.toLowerCase();
+    if (!spellings.has(lower)) spellings.set(lower, new Set());
+    spellings.get(lower).add(value).add(value.toLowerCase());
+  };
+  let raw = {};
+  try {
+    raw = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  } catch {
+    // loadConfig() already validated the file; spellings are a refinement.
+  }
+  for (const [host, table] of Object.entries(raw.routes ?? {}))
+    for (const owner of Object.keys(table ?? {}))
+      add(`${host}/${owner}`, owner);
+  for (const coordinate of Object.keys(raw.repositories ?? {})) {
+    const [host, ...rest] = coordinate.split('/');
+    add(`${host}/${rest.join('/')}`, rest.join('/'));
+  }
+  return spellings;
 }
 
 export function routesIncludePath() {
@@ -83,7 +106,6 @@ export function renderWorkstationFiles() {
   const signer = path.join(dir, 'ssh-sign');
   files[signer] =
     `#!/bin/sh\nexec ${shellQuote(config.settings.nodePath)} ${shellQuote(path.join(scripts, 'wt-sign.mjs'))} "$@"\n`;
-  const transport = `${shellQuote(loadConfig().settings.nodePath)} ${shellQuote(path.join(scripts, 'wt-ssh.mjs'))}`;
   const trust = path.join(dir, 'allowed_signers');
   const previousTrust = gitOrNull([
     'config',
@@ -113,10 +135,17 @@ export function renderWorkstationFiles() {
     trustLines.push(`${a.gitEmail} ${key}`);
   }
   files[trust] = [...new Set(trustLines)].join('\n') + '\n';
+  // Baseline identity: the default account when configured; otherwise no
+  // identity at all, so unrouted repositories stop instead of guessing.
+  // Conditional includes below come later in this file and therefore win.
+  const baseline = config.defaultAccount
+    ? `[include]\n\tpath = ${quote(path.join(dir, `${config.defaultAccount}.gitconfig`))}\n`
+    : `[user]\n\tuseConfigOnly = true\n\tname = ""\n\temail = ""\n\tsigningkey = ""\n`;
   const lines = [
     header,
-    `[user]\n\tuseConfigOnly = true\n\tname = ""\n\temail = ""\n\tsigningkey = ""\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tprogram = ${quote(signer)}\n\tallowedSignersFile = ${quote(trust)}\n[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n[core]\n\tsshCommand = ${quote(transport)}\n[ssh]\n\tvariant = ssh\n`,
+    `${baseline}[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tprogram = ${quote(signer)}\n\tallowedSignersFile = ${quote(trust)}\n[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n`,
   ];
+  const spellings = configuredSpellings();
   const entries = [];
   for (const [host, table] of Object.entries(config.routes))
     for (const [owner, account] of Object.entries(table))
@@ -147,22 +176,28 @@ export function renderWorkstationFiles() {
         }
       }
     }
-    const target = `${identity.sshUser}@${identity.sshHost}:${suffix}`;
-    for (const prefix of [
-      `${identity.sshUser}@${host}:`,
-      `ssh://${identity.sshUser}@${host}/`,
-      `ssh://${identity.sshUser}@${host}:${identity.sshPort}/`,
-      `https://${host}/`,
-    ]) {
-      if (
-        !repo &&
-        !Object.keys(config.repositories).some((key) =>
-          key.startsWith(`${host}/${owner}/`),
-        )
-      )
-        lines.push(
-          `[url ${quote(target)}]\n\tinsteadOf = ${quote(prefix + suffix)}\n`,
-        );
+    // Native URL rewrites send transfers through the account's SSH alias.
+    // Git applies the longest matching insteadOf, so exact repository
+    // exceptions win over their owner's route. Rewrites are literal: the
+    // configured spelling and lowercase are covered.
+    if (identity.sshHost.toLowerCase() === host) continue;
+    const ends = repo ? ['.git', ''] : [''];
+    const coordinate = repo ? `${owner}/${repo}` : owner;
+    const variants = spellings.get(`${host}/${coordinate}`.toLowerCase()) ?? [
+      coordinate,
+    ];
+    for (const spelling of variants) {
+      for (const end of ends) {
+        const tail = repo ? `${spelling}${end}` : `${spelling}/`;
+        const target = `${identity.sshUser}@${identity.sshHost}:${tail}`;
+        const rewrites = [
+          `${identity.sshUser}@${host}:`,
+          `ssh://${identity.sshUser}@${host}/`,
+          `ssh://${identity.sshUser}@${host}:${identity.sshPort}/`,
+          `https://${host}/`,
+        ].map((prefix) => `\tinsteadOf = ${quote(prefix + tail)}\n`);
+        lines.push(`[url ${quote(target)}]\n${rewrites.join('')}`);
+      }
     }
   }
   files[routesIncludePath()] = lines.join('');
@@ -201,15 +236,16 @@ export function workstationStatus() {
     },
   );
   const registered = globalIncludes().includes(routesIncludePath());
-  const reference = expectedSettings(
-    identityFor(Object.keys(loadConfig().accounts)[0]),
-  );
-  const policy = {
-    ...reference,
-    'user.name': '',
-    'user.email': '',
-    'user.signingkey': '',
-  };
+  const config = loadConfig();
+  const policy = config.defaultAccount
+    ? expectedSettings(identityFor(config.defaultAccount))
+    : {
+        ...expectedSettings(identityFor(Object.keys(config.accounts)[0])),
+        'user.name': '',
+        'user.email': '',
+        'user.signingkey': '',
+        'user.useconfigonly': 'true',
+      };
   const policyDrift = Object.entries(policy)
     .filter(
       ([key, value]) =>
@@ -279,7 +315,7 @@ export function effectiveDrift(repoDir, identity) {
         'config',
         '--show-origin',
         '--get-regexp',
-        '^(user\\.(name|email|signingkey|useconfigonly)|gpg\\.(format|ssh\\.(program|allowedsignersfile))|commit\\.gpgsign|tag\\.gpgsign|core\\.sshcommand|ssh\\.variant)$',
+        '^(user\\.(name|email|signingkey)|gpg\\.(format|ssh\\.(program|allowedsignersfile))|commit\\.gpgsign|tag\\.gpgsign)$',
       ],
       { cwd: repoDir },
     ) ?? '';

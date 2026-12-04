@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { publishRepo, parseArgs } from '../wt-pr-create.mjs';
 import { workspaceFixture } from './helpers/workspace-fixture.mjs';
 
@@ -75,4 +76,33 @@ test('dry-run validates ticket worktrees without API calls or network writes', (
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Validated/);
   assert.throws(() => parseArgs(['example', 'TASK', 'main']), /body-file/);
+});
+
+test('--here validates the current checkout without a ticket worktree', (t) => {
+  const f = workspaceFixture(t);
+  const dir = f.repository();
+  const body = path.join(f.root, 'body.md');
+  fs.writeFileSync(body, 'Change');
+  const run = () =>
+    spawnSync(
+      process.execPath,
+      [
+        path.join(f.scripts, 'wt-pr-create.mjs'),
+        '--here',
+        'main',
+        '--body-file',
+        body,
+        '--dry-run',
+      ],
+      { cwd: dir, env: f.env, encoding: 'utf8' },
+    );
+  let result = run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /base branch/);
+  f.git(dir, 'switch', '-c', 'feature/direct');
+  f.git(dir, 'commit', '--allow-empty', '-m', 'Direct change');
+  result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /personalorg\/Tools: feature\/direct -> main/);
+  assert.throws(() => parseArgs(['--here', 'example', 'main']), /only/);
 });

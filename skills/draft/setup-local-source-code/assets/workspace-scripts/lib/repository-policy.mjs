@@ -1,5 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { loadConfig, identityFor, resolveIdentity } from './wt-config.mjs';
+import {
+  defaultIdentity,
+  loadConfig,
+  identityFor,
+  resolveIdentity,
+} from './wt-config.mjs';
 
 export function readGit(args, cwd = process.cwd()) {
   try {
@@ -98,13 +103,23 @@ export function repositoryIdentity(cwd = process.cwd()) {
     ['config', '--get-regexp', '^remote\\..*\\.url$'],
     cwd,
   );
-  if (!values)
+  const fallback = defaultIdentity();
+  if (!values) {
+    if (fallback) return fallback;
     throw new Error(
       'No repository identity: bind an account with wt-identity.mjs bind {account}.',
     );
-  const identities = values
-    .split('\n')
-    .map((line) => parseRemote(line.slice(line.indexOf(' ') + 1)).identity);
+  }
+  const identities = values.split('\n').map((line) => {
+    try {
+      return parseRemote(line.slice(line.indexOf(' ') + 1)).identity;
+    } catch (error) {
+      // Remotes on unconfigured hosts use the default account, like native Git.
+      if (fallback && /^Unconfigured repository host/.test(error.message))
+        return fallback;
+      throw error;
+    }
+  });
   const ids = [
     ...new Set(
       identities.map(

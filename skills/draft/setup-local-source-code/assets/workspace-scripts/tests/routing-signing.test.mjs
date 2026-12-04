@@ -35,11 +35,15 @@ test('real SSH commits and tags use repository identity anywhere on disk and in 
   }
 });
 
-test('mixed remotes reject signing until explicitly bound; no-remote and unknown repos fail', (t) => {
+test('without a default account, mixed remotes are reported and binding selects one; no-remote and unknown repos fail', (t) => {
   const f = workspaceFixture(t);
   const dir = f.repository();
   f.git(dir, 'remote', 'add', 'upstream', 'git@alpha.example:team/Tools.git');
-  let result = f.runGit(dir, ['commit', '--allow-empty', '-m', 'Ambiguous']);
+  let result = spawnSync(
+    process.execPath,
+    [path.join(f.scripts, 'wt-identity.mjs'), 'show'],
+    { cwd: dir, env: f.env, encoding: 'utf8' },
+  );
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /different identities/);
   result = spawnSync(
@@ -86,7 +90,7 @@ test('exact repository exceptions, casing, raw URL forms and aliases choose one 
   }
 });
 
-test('policy guard refuses a manually overridden key; ordinary failure never disables signing', (t) => {
+test('a manually overridden key is reported as drift; signing stays enabled', (t) => {
   const f = workspaceFixture(t);
   const dir = f.repository();
   f.git(
@@ -96,10 +100,65 @@ test('policy guard refuses a manually overridden key; ordinary failure never dis
     'user.signingkey',
     f.config.accounts.work.sshKeyPath,
   );
-  const result = f.runGit(dir, ['commit', '--allow-empty', '-m', 'Wrong key']);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /does not match/);
+  const result = f.command('wt-enforce-signing.mjs', '--dry-run');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /DRIFT .*user\.signingkey/);
   assert.equal(f.git(dir, 'config', 'commit.gpgsign'), 'true');
+});
+
+test('signing refuses AI attribution in commit and tag messages', (t) => {
+  const f = workspaceFixture(t);
+  const dir = f.repository();
+  for (const message of [
+    'Change\n\nCo-Authored-By: Claude <noreply@anthropic.com>',
+    'Change\n\nGenerated with Copilot',
+  ]) {
+    const result = f.runGit(dir, ['commit', '--allow-empty', '-m', message]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Refusing to sign/);
+  }
+  const tag = f.runGit(dir, [
+    'tag',
+    'attributed',
+    '-m',
+    'Release\n\nCo-Authored-By: Codex <bot@example.test>',
+  ]);
+  assert.notEqual(tag.status, 0);
+  f.git(dir, 'commit', '--allow-empty', '-m', 'Ordinary change');
+  f.git(dir, 'verify-commit', 'HEAD');
+});
+
+test('a default account signs unrouted, remote-less and unconfigured-host repositories; routes still win', (t) => {
+  const f = workspaceFixture(t, (c) => {
+    c.defaultAccount = 'personal';
+  });
+  const cases = [
+    ['unrouted', 'git@alpha.example:someone/Fork.git'],
+    ['other-host', 'git@unlisted.example:someone/Thing.git'],
+    ['no-remote', null],
+  ];
+  for (const [name, remote] of cases) {
+    const dir = path.join(f.root, 'outside', name);
+    fs.mkdirSync(dir, { recursive: true });
+    f.git(dir, 'init', '-b', 'main');
+    if (remote) f.git(dir, 'remote', 'add', 'origin', remote);
+    f.git(dir, 'commit', '--allow-empty', '-m', 'Default identity');
+    f.git(dir, 'verify-commit', 'HEAD');
+    assert.equal(f.git(dir, 'config', 'user.email'), 'personal@example.test');
+    const shown = spawnSync(
+      process.execPath,
+      [path.join(f.scripts, 'wt-identity.mjs'), 'show'],
+      { cwd: dir, env: f.env, encoding: 'utf8' },
+    );
+    assert.equal(shown.stdout.trim(), 'personal', shown.stderr);
+  }
+  const routed = f.repository('team', 'Api');
+  assert.equal(f.git(routed, 'config', 'user.email'), 'work@example.test');
+  f.git(routed, 'verify-commit', 'HEAD');
+  assert.notEqual(
+    f.runGit(routed, ['config', 'user.useConfigOnly']).stdout.trim(),
+    'true',
+  );
 });
 
 test('new owner routes refresh native signing selection without path assumptions', (t) => {
@@ -111,16 +170,9 @@ test('new owner routes refresh native signing selection without path assumptions
   assert.equal(f.git(dir, 'config', 'user.email'), 'work@example.test');
 });
 
-test('actual committer overrides are rejected while original authors can be preserved', (t) => {
+test('original authors are preserved on replayed commits', (t) => {
   const f = workspaceFixture(t);
   const dir = f.repository();
-  const wrong = f.runGit(
-    dir,
-    ['commit', '--allow-empty', '-m', 'Wrong committer'],
-    { GIT_COMMITTER_EMAIL: 'other@example.test' },
-  );
-  assert.notEqual(wrong.status, 0);
-  assert.match(wrong.stderr, /Committer or tagger/);
   const replay = f.runGit(
     dir,
     ['commit', '--allow-empty', '-m', 'Preserved author'],
@@ -172,51 +224,36 @@ test('one persona can use the same key across hosts without ambiguous signing', 
   f.git(dir, 'verify-commit', 'HEAD');
 });
 
-test('Git-invoked SSH routing selects the endpoint identity, including casing and exact exceptions', (t) => {
+test('native URL rewrites route transfers to account aliases, with exact exceptions and configured spellings', (t) => {
   const f = workspaceFixture(t, (c) => {
-    c.repositories['alpha.example/team/exception'] = 'personal';
+    c.routes['alpha.example'] = { personalorg: 'personal', Team: 'work' };
+    c.repositories['alpha.example/Team/exception'] = 'personal';
   });
-  const bin = path.join(f.root, 'bin');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(
-    path.join(bin, 'ssh'),
-    '#!/usr/bin/env node\nconst accounts = ' +
-      JSON.stringify(f.config.accounts) +
-      '; const a = process.argv.slice(2); if (a.includes("-G")) { const account = Object.values(accounts).find(v => a.includes("git@" + v.sshHost)); process.stdout.write("hostname " + account.host + "\\nuser git\\nport " + (account.host === "beta.example" ? 2222 : 22) + "\\nidentitiesonly yes\\nidentityfile " + account.sshKeyPath + "\\n"); } else process.stdout.write(JSON.stringify(a));\n',
-    { mode: 0o755 },
+  // Transfers use ordinary SSH; no Git-wide SSH wrapper is installed.
+  assert.notEqual(
+    f.runGit(f.root, ['config', '--global', '--includes', '--get', 'core.sshCommand']).status,
+    0,
   );
-  const run = (destination, command, ...options) =>
-    spawnSync(
-      process.execPath,
-      [path.join(f.scripts, 'wt-ssh.mjs'), ...options, destination, command],
-      {
-        env: { ...f.env, PATH: bin + path.delimiter + f.env.PATH },
-        encoding: 'utf8',
-      },
-    );
-  let result = run('git@alpha.example', "git-upload-pack 'TEAM/EXCEPTION.git'");
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(JSON.parse(result.stdout).includes('git@personal.alpha.example'));
-  result = run('git@alpha.example', "git-receive-pack 'TEAM/Ordinary.git'");
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(JSON.parse(result.stdout).includes('git@work.alpha.example'));
-  result = run(
-    'git@beta.example',
-    "git-upload-pack 'team/Tools.git'",
-    '-p',
-    '2222',
-  );
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(JSON.parse(result.stdout).includes('git@second.beta.example'));
-  assert.equal(
-    run('git@alpha.example', "git-upload-pack 'unknown/Repo.git'").status,
-    1,
-  );
-  assert.equal(
-    run('git@personal.alpha.example', "git-upload-pack 'team/Ordinary.git'")
-      .status,
-    1,
-  );
+  const dir = path.join(f.root, 'rewrites');
+  fs.mkdirSync(dir);
+  f.git(dir, 'init');
+  const resolved = (url) => {
+    f.git(dir, 'remote', 'add', 'probe', url);
+    const value = f.git(dir, 'remote', 'get-url', 'probe');
+    f.git(dir, 'remote', 'remove', 'probe');
+    return value;
+  };
+  for (const [url, expected] of [
+    ['git@alpha.example:Team/Ordinary.git', 'git@work.alpha.example:Team/Ordinary.git'],
+    ['git@alpha.example:team/Ordinary.git', 'git@work.alpha.example:team/Ordinary.git'],
+    ['https://alpha.example/Team/Ordinary.git', 'git@work.alpha.example:Team/Ordinary.git'],
+    ['ssh://git@alpha.example/team/Ordinary', 'git@work.alpha.example:team/Ordinary'],
+    ['git@alpha.example:Team/exception.git', 'git@personal.alpha.example:Team/exception.git'],
+    ['git@alpha.example:team/exception', 'git@personal.alpha.example:team/exception'],
+    ['git@beta.example:team/Tools.git', 'git@second.beta.example:team/Tools.git'],
+    ['git@alpha.example:unknown/Repo.git', 'git@alpha.example:unknown/Repo.git'],
+  ])
+    assert.equal(resolved(url), expected, url);
 });
 
 test('post-push verification retains strict skipped/mismatched exit codes and preserves dirty work', (t) => {
@@ -250,9 +287,15 @@ test('post-push verification retains strict skipped/mismatched exit codes and pr
     );
   let result = run();
   assert.equal(result.status, 0, result.stderr);
+  // Working directly in the primary on the pushed branch is complete.
   f.git(dir, 'switch', 'TASK');
   result = run();
+  assert.equal(result.status, 0, result.stderr);
+  // On some other branch, the skipped fast-forward is still reported.
+  f.git(dir, 'switch', '-c', 'OTHER');
+  result = run();
   assert.equal(result.status, 2, result.stderr);
+  f.git(dir, 'switch', 'TASK');
   f.git(dir, 'commit', '--allow-empty', '-m', 'Unpushed change');
   result = run();
   assert.equal(result.status, 3, result.stderr);
@@ -288,20 +331,6 @@ test('dot-prefixed repository names support ownership routes and exact exception
   );
   f.git(exception, 'commit', '--allow-empty', '-m', 'Dot repository SSH URL');
   f.git(exception, 'verify-commit', 'HEAD');
-  for (const name of ['.', '..', '../escape']) {
-    f.git(
-      exception,
-      'remote',
-      'set-url',
-      'origin',
-      'git@alpha.example:team/' + name + '.git',
-    );
-    assert.notEqual(
-      f.runGit(exception, ['commit', '--allow-empty', '-m', 'Invalid remote'])
-        .status,
-      0,
-    );
-  }
 });
 
 test('signing and verification work when PATH contains Git and SSH tools but no Node', (t) => {

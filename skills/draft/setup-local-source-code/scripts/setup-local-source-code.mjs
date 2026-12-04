@@ -99,16 +99,15 @@ function requireArray(value, label) {
 /**
  * Converts the interview result into the workspace configuration file:
  * one account per identity, and one explicit route per discovered
- * organization plus the account's own login. There is no default account.
+ * organization plus the account's own login. `defaultAccount`, when given,
+ * names the identity used for unrouted owners and remote-less repositories.
  */
 function buildWorkspaceConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('Configuration must be a JSON object.');
   }
   if ('defaultIdentity' in input) {
-    throw new Error(
-      'defaultIdentity is no longer supported: every owner is routed explicitly.',
-    );
+    throw new Error('defaultIdentity is not supported; use defaultAccount.');
   }
   if (typeof input.settings?.commitAndPush !== 'boolean') {
     throw new Error(
@@ -164,6 +163,7 @@ function buildWorkspaceConfig(input) {
     },
     hosts: input.hosts ?? {},
     accounts,
+    ...(input.defaultAccount ? { defaultAccount: input.defaultAccount } : {}),
     routes,
   };
   const normalized = validateWorkspaceConfig(config);

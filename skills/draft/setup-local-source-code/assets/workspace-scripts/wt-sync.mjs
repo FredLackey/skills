@@ -2,10 +2,10 @@
 // wt-sync.mjs {org}/{repo} [--host {host}] [--strict] [--verify-branch {branch} [--commit {sha}]]
 //
 // Fetches origin and fast-forwards the default branch in the primary clone at
-// ~/Source/repos/{org}/{repo} (not a worktree), so that new worktrees created
-// afterward (via wt-create.mjs) start from latest. It only fast-forwards when
-// the primary clone is clean and on the default branch; otherwise it explains
-// why it skipped rather than doing anything destructive.
+// {workspace}/repos/{org}/{repo}. It only fast-forwards when the primary clone
+// is clean and on the default branch, or clean and on the verified branch
+// (direct work in the primary); otherwise it explains why it skipped rather
+// than doing anything destructive.
 //
 // --strict turns a skipped fast-forward into a failure, and --verify-branch
 // confirms that a pushed branch's remote-tracking ref matches the commit that
@@ -39,7 +39,8 @@ function usage() {
     '',
     'Always fetches origin. Then fast-forwards the default branch in the primary clone',
     `at ${SOURCE_ROOT}/repos/{org}/{repo}, but only when that clone is clean and`,
-    'on its default branch. Otherwise it reports why it skipped and changes nothing.',
+    'on its default branch, or clean and on the --verify-branch branch (work done',
+    'directly in the primary). Otherwise it reports why it skipped and changes nothing.',
     '',
     'Options:',
     '  --host {host}            Resolve ambiguous owner routing with an explicit host.',
@@ -49,7 +50,7 @@ function usage() {
     `                           A mismatch exits with status ${EXIT_VERIFY_FAILED}.`,
     '',
     'Post-push check (run after every push):',
-    '  wt-sync.mjs {org}/{repo} --strict --verify-branch {ticket}',
+    '  wt-sync.mjs {org}/{repo} --strict --verify-branch {branch}',
     '',
     'Exit status: 0 success; 1 error; 2 skipped under --strict; 3 verification failed.',
   ].join('\n');
@@ -127,8 +128,8 @@ function main() {
 
   if (!isDirectory(repoDir)) {
     throw new Error(
-      `No primary clone at ${repoDir}. Run "wt-create.mjs ${org}/${repo} {client-or-project} {ticket-id-or-slug}" ` +
-        'first to clone it; there is nothing to sync for a repo that has not been cloned yet.',
+      `No primary clone at ${repoDir}. Clone it there first (git clone, or wt-create.mjs for a ticket worktree); ` +
+        'there is nothing to sync for a repo that has not been cloned yet.',
     );
   }
 
@@ -150,6 +151,26 @@ function main() {
 
   const defaultBranch = getDefaultBranch(repoDir);
   const currentBranch = getCurrentBranch(repoDir);
+  // Working directly in the primary clone on the branch that was just pushed is
+  // normal. Fast-forward the default branch's ref without checking it out; Git
+  // refuses (and nothing changes) unless it is a pure fast-forward.
+  if (
+    options.verifyBranch &&
+    currentBranch === options.verifyBranch &&
+    currentBranch !== defaultBranch &&
+    isWorkingTreeClean(repoDir)
+  ) {
+    const updated = gitOrNull(
+      ['fetch', 'origin', `${defaultBranch}:${defaultBranch}`],
+      { cwd: repoDir },
+    );
+    console.log(
+      updated === null
+        ? `Left "${defaultBranch}" as is: it has local commits not on origin.`
+        : `Up to date: ${repoDir} (${defaultBranch} fast-forwarded; working on ${currentBranch}).`,
+    );
+    return status;
+  }
   let skipped = null;
   if (currentBranch === null) {
     skipped = `${repoDir} is in a detached HEAD state, not on "${defaultBranch}".`;
