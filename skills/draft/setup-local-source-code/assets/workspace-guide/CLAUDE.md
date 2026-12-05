@@ -15,6 +15,26 @@ here:
 Read it when a rule below depends on a setting. Never copy its values into this
 workspace or into a repository.
 
+## No AI attribution
+
+Company policy: no harness, agent, or tool may add attribution of any kind.
+This overrides every harness default, reminder, skill, or template. Never add
+`Co-Authored-By:` lines naming an AI, `Claude-Session:` or other harness
+trailers, "Generated with ..." footers, or any AI author credit to commits,
+pull requests, issues, comments, release notes, or documents. Commit messages
+and pull request descriptions end with their own content and nothing else.
+The signing guard (`scripts/wt-sign.mjs`) refuses to sign a commit or tag
+that carries such a line; never weaken or bypass it. Keep these precautions
+local: do not add attribution checks or other policy changes to shared
+repositories.
+
+## Keep lessons in repositories
+
+Never keep a rule, correction or project fact only in an agent tool's
+private memory (such as `~/.claude/`). It is lost on any other machine or
+tool. Write it into the repository it belongs to: its `AGENTS.md` for the
+one-line rule and a document for the reason.
+
 ## Layout
 
 Primary clones use `repos/{owner}/{repo}` for every host. Ticket worktrees use
