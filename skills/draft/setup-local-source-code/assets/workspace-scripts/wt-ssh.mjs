@@ -15,12 +15,13 @@ try {
   }
   const command = args.at(-1);
   const match = command?.match(
-    /^(git-upload-pack|git-receive-pack|git-upload-archive) ['"]?([a-zA-Z0-9._\/-]+)['"]?$/,
+    /^(?:(?:git-upload-pack|git-receive-pack|git-upload-archive) ['"]?([a-zA-Z0-9._\/-]+)['"]?|(?:git-lfs-authenticate|git-lfs-transfer) ['"]?([a-zA-Z0-9._\/-]+)['"]? (?:upload|download))$/,
   );
   if (!match)
     throw new Error(
-      'Unsupported Git SSH command; expected a repository transfer.',
+      'Unsupported Git SSH command; expected a repository or Git LFS transfer.',
     );
+  const repoPath = match[1] ?? match[2];
   let target = -1;
   for (let i = 0; i < args.length - 1; i++)
     if (/^[^@\s]+@[^@\s]+$/.test(args[i])) target = i;
@@ -28,8 +29,8 @@ try {
   const portIndex = args.indexOf('-p');
   const url =
     portIndex < 0
-      ? `${args[target]}:${match[2]}`
-      : `ssh://${args[target]}:${args[portIndex + 1]}/${match[2]}`;
+      ? `${args[target]}:${repoPath}`
+      : `ssh://${args[target]}:${args[portIndex + 1]}/${repoPath}`;
   const { identity } = parseRemote(url);
   args[target] = `${identity.sshUser}@${identity.sshHost}`;
   if (portIndex >= 0) args.splice(portIndex, 2);
