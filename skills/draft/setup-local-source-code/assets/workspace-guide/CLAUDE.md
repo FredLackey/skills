@@ -35,6 +35,40 @@ private memory (such as `~/.claude/`). It is lost on any other machine or
 tool. Write it into the repository it belongs to: its `AGENTS.md` for the
 one-line rule and a document for the reason.
 
+## Working with the owner
+
+These hold in every repository unless its own guide says otherwise.
+
+- **The agent does the work.** Run every step you can yourself, including
+  approved changes, instead of writing a runbook for the owner. Hand over a
+  step only when a person is truly required (approving a specific change,
+  a sign-in or MFA prompt with the owner's identity, a security-key PIN or
+  touch), and say what the step is and why an agent cannot do it. Prefer
+  sign-in flows that give the owner only a code to approve.
+- **No surprise browser windows.** Before anything opens a browser window
+  or a sign-in page (a signed-out connector, `open <url>`, an OAuth
+  consent), warn the owner and ask which browser or profile to use. The
+  owner runs several browsers, each signed in to a different account. Do
+  not retry a connector you know is signed out.
+- **Write for a junior developer.** Documents, code and explanations must be
+  followable by a junior developer: plain, explicit code, terms and acronyms
+  defined on first use, and a doc comment on every exported or public
+  function saying what it does, its parameters, its return value and its
+  errors (JSDoc, shell header comments, `description` on every OpenTofu
+  variable and output). Signatures and types alone are never enough. When a
+  repository's guide lacks this rule, offer to add it. This is not a
+  request to treat the owner as a novice.
+- **Shared repositories carry no business information.** A repository
+  meant to be shared contains no credentials, host names, IP addresses,
+  domains, account or organization names, private repository names or
+  provider details. Everything deployment-specific is configuration; commit
+  only `*.example` files with placeholders.
+- **Use the routed GitHub account.** The active `gh` login may belong to a
+  different identity than the repository's owner route. Do not switch the
+  global active account (other sessions share it); pass
+  `GH_TOKEN=$(gh auth token --user {routed account})` to the command
+  instead.
+
 ## Write harness-neutral skills and documents
 
 Any skill, steering file, rule, prompt, agent instruction or document meant for an AI agent to read must work in every AI coding harness (Claude Code, Codex, Kiro, Gemini CLI, OpenCode, Copilot, Cursor and any other). Never write it for the harness that happens to be writing it.
