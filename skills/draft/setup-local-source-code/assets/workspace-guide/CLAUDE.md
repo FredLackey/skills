@@ -35,6 +35,18 @@ private memory (such as `~/.claude/`). It is lost on any other machine or
 tool. Write it into the repository it belongs to: its `AGENTS.md` for the
 one-line rule and a document for the reason.
 
+## Write harness-neutral skills and documents
+
+Any skill, steering file, rule, prompt, agent instruction or document meant for an AI agent to read must work in every AI coding harness (Claude Code, Codex, Kiro, Gemini CLI, OpenCode, Copilot, Cursor and any other). Never write it for the harness that happens to be writing it.
+
+- Call the executor "the agent". Never name a harness, model or vendor as the actor: not "when Claude loads", "Codex will", "Kiro should", "Gemini reads", "Copilot runs".
+- Never write in the first person from a harness's point of view ("I will", "my tools", "this session").
+- Describe capabilities generically ("read the file", "run a shell command", "start a subagent", "ask the user"), not by one harness's tool names such as `Read`, `Bash`, `Task`, `apply_patch`, `fsWrite` or `AskUserQuestion`.
+- Do not present one harness's paths, file names, syntax or features as universal (for example `~/.claude/`, `CLAUDE.md`, `.kiro/steering/`, slash commands, hooks, or harness-specific frontmatter keys). When such a detail is unavoidable, put it in a clearly labeled section that gives the equivalent for each harness, or present it as one example among several.
+- When a step depends on a capability some harnesses lack (subagents, browser control, hooks), say what the agent should do when it is unavailable.
+- Exceptions: a file whose only purpose is configuring one specific harness may name that harness, and content whose subject is a product (documentation for the Claude API, a script that calls the Codex CLI) names the product as the subject, never as the agent.
+- When editing an existing skill or document that breaks this rule, fix the wording in the part being changed and tell the user about any other violations found.
+
 ## Layout
 
 Primary clones use `repos/{owner}/{repo}` for every host. Ticket worktrees use
