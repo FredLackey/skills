@@ -7,7 +7,7 @@ description: Set up, update, or reconfigure a portable source-code workspace and
 
 Read [the convention](references/source-workspace-convention.md) before configuring a workstation. Read [the rationale](references/workspace-rationale.md) when explaining the design. Use Node.js 24+, Git 2.36+, and OpenSSH with SSH signing support. Preserve existing user work.
 
-Windows (Git for Windows with Windows OpenSSH) and WSL are supported. On Windows, write paths in the setup object with forward slashes (`C:/src`, `~/.ssh/id_{persona}`), and restrict each credential file to the current user with `icacls` instead of mode `0600`. A Windows machine and its WSL distribution may share one workspace root (`C:/src` and `/mnt/c/src`), but each keeps its own external configuration and runs setup separately.
+Windows (Git for Windows with Windows OpenSSH) and WSL are supported. On Windows, write paths in the setup object with forward slashes (`C:/_`, `~/.ssh/id_{persona}`), and restrict each credential file to the current user with `icacls` instead of mode `0600`. A Windows machine and its WSL distribution may share one workspace root (`C:/_` and `/mnt/c/_`), but each keeps its own external configuration and runs setup separately.
 
 ## Required outcomes
 
