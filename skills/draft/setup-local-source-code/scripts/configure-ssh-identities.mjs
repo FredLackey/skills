@@ -304,7 +304,10 @@ function ensureFragment(identities, options) {
         });
         if (result.status !== 0)
           throw new Error('Projected SSH configuration is invalid.');
-        const lines = result.stdout.split('\n').map((line) => line.split(/ +/));
+        // Windows OpenSSH ends lines with CRLF.
+        const lines = result.stdout
+          .split(/\r?\n/)
+          .map((line) => line.split(/ +/));
         const get = (key) =>
           lines.filter(([k]) => k === key).map(([, ...v]) => v.join(' '));
         const keys = [...new Set(get('identityfile').map(expandHome))];

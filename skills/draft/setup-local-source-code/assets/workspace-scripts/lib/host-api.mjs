@@ -232,7 +232,9 @@ async function worker() {
     ? path.join(os.homedir(), identity.tokenFile.slice(2))
     : identity.tokenFile;
   const stat = fs.lstatSync(file);
-  if (!stat.isFile() || stat.mode & 0o077)
+  // Windows has no POSIX mode bits (files report 0666); access there is governed
+  // by the user profile's ACL, as for private keys in key-policy.mjs.
+  if (!stat.isFile() || (process.platform !== 'win32' && stat.mode & 0o077))
     throw new Error('Credential file must be a regular file with mode 0600.');
   const credential = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (

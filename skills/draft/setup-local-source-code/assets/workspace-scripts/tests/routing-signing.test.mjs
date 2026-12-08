@@ -172,7 +172,14 @@ test('one persona can use the same key across hosts without ambiguous signing', 
   f.git(dir, 'verify-commit', 'HEAD');
 });
 
-test('Git-invoked SSH routing selects the endpoint identity, including casing and exact exceptions', (t) => {
+// These tests replace ssh/git with extensionless "#!/usr/bin/env node" stubs on
+// PATH. Windows process creation only resolves .exe/.com files, so the stubs
+// are never found there; verify those paths against real tools on Windows.
+const POSIX_STUBS =
+  process.platform === 'win32' &&
+  'PATH stubs need POSIX shebang execution; verify on Windows with real tools.';
+
+test('Git-invoked SSH routing selects the endpoint identity, including casing and exact exceptions', { skip: POSIX_STUBS }, (t) => {
   const f = workspaceFixture(t, (c) => {
     c.repositories['alpha.example/team/exception'] = 'personal';
   });
@@ -219,7 +226,7 @@ test('Git-invoked SSH routing selects the endpoint identity, including casing an
   );
 });
 
-test('post-push verification retains strict skipped/mismatched exit codes and preserves dirty work', (t) => {
+test('post-push verification retains strict skipped/mismatched exit codes and preserves dirty work', { skip: POSIX_STUBS }, (t) => {
   const f = workspaceFixture(t);
   const dir = f.repository();
   f.git(dir, 'branch', 'TASK');
@@ -307,14 +314,26 @@ test('dot-prefixed repository names support ownership routes and exact exception
 test('signing and verification work when PATH contains Git and SSH tools but no Node', (t) => {
   const f = workspaceFixture(t);
   const dir = f.repository();
-  const minimal = path.join(f.root, 'minimal-tools');
-  fs.mkdirSync(minimal);
-  for (const name of ['git', 'ssh-keygen']) {
-    const executable = f.env.PATH.split(path.delimiter)
-      .map((directory) => path.join(directory, name))
+  let minimal = path.join(f.root, 'minimal-tools');
+  if (process.platform === 'win32') {
+    // The Git for Windows launcher locates its installation (and bundled
+    // ssh-keygen) from its own path, so it cannot be symlinked. Its own
+    // directory is a PATH with Git and no Node.
+    const git = f.env.PATH.split(path.delimiter)
+      .map((directory) => path.join(directory, 'git.exe'))
       .find((file) => fs.existsSync(file));
-    assert.ok(executable, name);
-    fs.symlinkSync(executable, path.join(minimal, name));
+    assert.ok(git, 'git.exe');
+    minimal = path.dirname(git);
+    assert.ok(!fs.existsSync(path.join(minimal, 'node.exe')), 'node on PATH');
+  } else {
+    fs.mkdirSync(minimal);
+    for (const name of ['git', 'ssh-keygen']) {
+      const executable = f.env.PATH.split(path.delimiter)
+        .map((directory) => path.join(directory, name))
+        .find((file) => fs.existsSync(file));
+      assert.ok(executable, name);
+      fs.symlinkSync(executable, path.join(minimal, name));
+    }
   }
   const result = f.runGit(
     dir,

@@ -152,6 +152,7 @@ test('API worker validates account credentials and mutation policy through its r
   const { spawnSync } = await import('node:child_process');
   const fs = await import('node:fs');
   const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
   const f = workspaceFixture(t);
   const credential = path.join(f.root, 'credential.json');
   fs.writeFileSync(
@@ -174,7 +175,11 @@ test('API worker validates account credentials and mutation policy through its r
   const run = (operation, params) =>
     spawnSync(
       process.execPath,
-      ['--import', preload, path.join(f.scripts, 'lib/host-api.mjs')],
+      [
+        '--import',
+        pathToFileURL(preload).href,
+        path.join(f.scripts, 'lib/host-api.mjs'),
+      ],
       {
         env: f.env,
         input: JSON.stringify({ account: 'personal', operation, params }),
