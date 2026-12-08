@@ -7,6 +7,8 @@ description: Set up, update, or reconfigure a portable source-code workspace and
 
 Read [the convention](references/source-workspace-convention.md) before configuring a workstation. Read [the rationale](references/workspace-rationale.md) when explaining the design. Use Node.js 24+, Git 2.36+, and OpenSSH with SSH signing support. Preserve existing user work.
 
+Windows (Git for Windows with Windows OpenSSH) and WSL are supported. On Windows, write paths in the setup object with forward slashes (`C:/_`, `~/.ssh/id_{persona}`), and restrict each credential file to the current user with `icacls` instead of mode `0600`. A Windows machine and its WSL distribution may share one workspace root (`C:/_` and `/mnt/c/_`), but each keeps its own external configuration and runs setup separately.
+
 ## Required outcomes
 
 - Ordinary Git commands work independently of checkout location. Repository remote host/owner selects author name, email and SSH signing key; exact-repository exceptions override owner routes.
@@ -27,7 +29,7 @@ Use the scripts to configure the machine; do not hand-author generated files. Do
 1. Prepare the setup object from the [configuration schema](references/source-workspace-convention.md#configuration). Require an explicit host on every account; there is no implicit host or personal signing identity.
 2. Run `scripts/configure-ssh-identities.mjs --config-base64 <base64url-json> --dry-run`. Review conflicts. If a new key is required, use `--generate-missing-keys`; passphrases are entered interactively, never in arguments. After authorization, apply; `--replace` only replaces the reviewed managed fragment. Effective SSH resolution and matching key pairs are checked. Backups go to quarantine before replacements.
 3. Run `scripts/setup-local-source-code.mjs --config-base64 <value> --dry-run`. Present replacements and path collisions before applying. Apply the reviewed plan, using `--replace` only for authorized replacements. This installs the external configuration and portable workspace helpers/guide.
-4. For each account, have the user store its credential in the external `tokenFile` with mode `0600`. Never read or print that file yourself. Run `scripts/host-accounts.mjs validate --account <id>` and `owners --account <id>`; confirm discovered owners before adding routes. Account validation is part of every API operation; no service CLI is a universal prerequisite.
+4. For each account, have the user store its credential in the external `tokenFile` with mode `0600` (user-only permissions on Windows). Never read or print that file yourself. Run `scripts/host-accounts.mjs validate --account <id>` and `owners --account <id>`; confirm discovered owners before adding routes. Account validation is part of every API operation; no service CLI is a universal prerequisite.
 5. Obtain authorization for registration, then run `host-accounts.mjs ensure-keys --account <id>`. It validates filenames, pair correspondence and machine naming, derives registration-day titles internally, registers supported key types, and verifies results. `verify-keys` is read-only. Host capabilities do not weaken mandatory local SSH signing or imply a verification badge. Unsupported registration metadata is reported through this same workflow.
 6. Run installed `scripts/wt-enforce-signing.mjs --dry-run`. Review the native Git policy, identity includes, historical/current trust entries, transport/signing guards, and repository drift. After authorization, apply. Remove direct repository overrides only when specifically authorized; retain approved explicit identity bindings.
 7. Use `scripts/wt-identity.mjs bind <account>` inside a remote-less or mixed-account repository. This records a local identity include and binding; it preserves the previous configuration. It must not be replaced with a global personal fallback.
@@ -47,6 +49,8 @@ After migrating configuration and installing helpers, separately apply reviewed 
 - Verify actual SSH-signed commits and tags for multiple identities in disposable repositories outside the workspace and in linked worktrees. Check identity, signature type, intended signer and local verification separately.
 - Check canonical SSH, explicit-port SSH, approved HTTPS and alias URLs, mixed casing, exact repository exceptions, unknown owners, missing keys, mixed remotes, and remote-less initial commits. Verify explicit binding restores the intended behavior.
 - Confirm registration titles, proper machine names, registration dates, idempotency and both supported registration types. Never claim a remote supports an operation it does not expose.
-- Run the enforcer again and resolve remaining drift. Exercise `wt-pr-create.mjs --dry-run` without credentials, pushes or API calls. Preserve the authored-commit filter in `clone-mine`; use `clone-all` only when explicitly asked to include repositories never contributed to.
+- Run the enforcer again and resolve remaining drift. Exercise `wt-pr-create.mjs --dry-run` without credentials, pushes or API calls.
+
+Setup and verification never clone repositories. Do not run, offer to run, or list `clone-mine` or `clone-all` as a setup step; they run only when the user asks for bulk cloning.
 
 Git settings can be explicitly overridden. Unbypassable acceptance of SSH-only signatures and approved signers requires repository-side validation; generic signed-commit rules alone do not establish those properties. Do not change hosting rules without authorization.

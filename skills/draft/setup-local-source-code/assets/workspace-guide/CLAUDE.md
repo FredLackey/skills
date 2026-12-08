@@ -187,6 +187,9 @@ force an update.
 
 ## Bulk cloning
 
+Bulk cloning runs only when the user asks for it. Never start it on your own,
+as part of setup, or to fill an empty `repos/` folder.
+
 Use `clone-mine.mjs` for bulk cloning. Its authored-commit filter defines which
 repositories qualify. Requests such as "clone all my repos", "all orgs", or
 "everything I have access to" mean every qualifying repository within that
@@ -195,8 +198,8 @@ scope; they do not authorize bypassing the filter.
 - Do not add supplemental cloning passes, call the cloning functions directly,
   write replacement loops, or change the filter.
 - `clone-all.mjs` ignores authorship. Run it only when the user explicitly asks
-  to include repositories they never committed to. If that intent is unclear,
-  complete the normal `clone-mine.mjs` run, report it, and ask before expanding.
+  to include repositories they never committed to. If a bulk-clone request
+  leaves that unclear, run `clone-mine.mjs` only and ask before expanding.
 - Skipped repositories are expected results, not missing work.
 
 The bulk filter does not restrict direct cloning of one specifically requested

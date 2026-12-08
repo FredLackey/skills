@@ -29,6 +29,20 @@ function expandHome(value) {
   return value;
 }
 
+/**
+ * Converts a filesystem path into the form written into Git configuration and
+ * shell launchers. On Windows, backslashes become forward slashes, because Git
+ * for Windows and its `sh` accept forward slashes but treat backslashes as
+ * escape characters. On other platforms the path is returned unchanged.
+ *
+ * @param {string} value - Absolute or home-relative filesystem path.
+ * @returns {string} The path with forward slashes on Windows; otherwise `value`.
+ * Throws no errors of its own.
+ */
+export function gitPath(value) {
+  return process.platform === 'win32' ? value.replaceAll('\\', '/') : value;
+}
+
 function quote(value) {
   if (/["\\\n]/.test(value))
     throw new Error(
@@ -42,14 +56,16 @@ export function expectedSettings(identity) {
   return {
     'user.name': identity.gitUserName,
     'user.email': identity.gitUserEmail,
-    'user.signingkey': expandHome(identity.sshKeyPath),
+    'user.signingkey': gitPath(expandHome(identity.sshKeyPath)),
     'gpg.format': 'ssh',
     'commit.gpgsign': 'true',
     'tag.gpgsign': 'true',
     'user.useconfigonly': 'true',
-    'gpg.ssh.program': path.join(gitIncludeDir(), 'ssh-sign'),
-    'gpg.ssh.allowedsignersfile': path.join(gitIncludeDir(), 'allowed_signers'),
-    'core.sshcommand': `${shellQuote(loadConfig().settings.nodePath)} ${shellQuote(fileURLToPath(new URL('../wt-ssh.mjs', import.meta.url)))}`,
+    'gpg.ssh.program': gitPath(path.join(gitIncludeDir(), 'ssh-sign')),
+    'gpg.ssh.allowedsignersfile': gitPath(
+      path.join(gitIncludeDir(), 'allowed_signers'),
+    ),
+    'core.sshcommand': `${shellQuote(gitPath(loadConfig().settings.nodePath))} ${shellQuote(gitPath(fileURLToPath(new URL('../wt-ssh.mjs', import.meta.url))))}`,
     'ssh.variant': 'ssh',
   };
 }
@@ -75,15 +91,15 @@ export function renderWorkstationFiles() {
     const settings = expectedSettings(identityFor(accountId));
     files[path.join(dir, `${accountId}.gitconfig`)] =
       header +
-      `[user]\n\tname = ${quote(settings['user.name'])}\n\temail = ${quote(settings['user.email'])}\n\tsigningkey = ${quote(settings['user.signingkey'])}\n`;
+      `[user]\n\tname = ${quote(settings['user.name'])}\n\temail = ${quote(settings['user.email'])}\n\tsigningkey = ${quote(gitPath(settings['user.signingkey']))}\n`;
   }
   const scripts = path.dirname(
     fileURLToPath(new URL('../wt-sign.mjs', import.meta.url)),
   );
   const signer = path.join(dir, 'ssh-sign');
   files[signer] =
-    `#!/bin/sh\nexec ${shellQuote(config.settings.nodePath)} ${shellQuote(path.join(scripts, 'wt-sign.mjs'))} "$@"\n`;
-  const transport = `${shellQuote(loadConfig().settings.nodePath)} ${shellQuote(path.join(scripts, 'wt-ssh.mjs'))}`;
+    `#!/bin/sh\nexec ${shellQuote(gitPath(config.settings.nodePath))} ${shellQuote(gitPath(path.join(scripts, 'wt-sign.mjs')))} "$@"\n`;
+  const transport = `${shellQuote(gitPath(loadConfig().settings.nodePath))} ${shellQuote(gitPath(path.join(scripts, 'wt-ssh.mjs')))}`;
   const trust = path.join(dir, 'allowed_signers');
   const previousTrust = gitOrNull([
     'config',
@@ -115,7 +131,7 @@ export function renderWorkstationFiles() {
   files[trust] = [...new Set(trustLines)].join('\n') + '\n';
   const lines = [
     header,
-    `[user]\n\tuseConfigOnly = true\n\tname = ""\n\temail = ""\n\tsigningkey = ""\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tprogram = ${quote(signer)}\n\tallowedSignersFile = ${quote(trust)}\n[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n[core]\n\tsshCommand = ${quote(transport)}\n[ssh]\n\tvariant = ssh\n`,
+    `[user]\n\tuseConfigOnly = true\n\tname = ""\n\temail = ""\n\tsigningkey = ""\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tprogram = ${quote(gitPath(signer))}\n\tallowedSignersFile = ${quote(gitPath(trust))}\n[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n[core]\n\tsshCommand = ${quote(transport)}\n[ssh]\n\tvariant = ssh\n`,
   ];
   const entries = [];
   for (const [host, table] of Object.entries(config.routes))
@@ -142,7 +158,7 @@ export function renderWorkstationFiles() {
         for (const end of repo ? ['', '.git'] : ['**']) {
           const pattern = casePattern(prefix + suffix) + end;
           lines.push(
-            `[includeIf ${quote(`hasconfig:remote.*.url:${pattern}`)}]\n\tpath = ${quote(path.join(dir, `${account}.gitconfig`))}\n`,
+            `[includeIf ${quote(`hasconfig:remote.*.url:${pattern}`)}]\n\tpath = ${quote(gitPath(path.join(dir, `${account}.gitconfig`)))}\n`,
           );
         }
       }
@@ -194,6 +210,8 @@ export function workstationStatus() {
             ? 'create'
             : current === content &&
                 (file !== path.join(gitIncludeDir(), 'ssh-sign') ||
+                  // Windows reports no execute bit for extensionless files.
+                  process.platform === 'win32' ||
                   fs.statSync(file).mode & 0o100)
               ? 'keep'
               : 'replace',
@@ -251,7 +269,7 @@ export function writeWorkstationFiles({ register = false } = {}) {
     fs.mkdirSync(path.dirname(globalFile), { recursive: true, mode: 0o700 });
     fs.appendFileSync(
       globalFile,
-      `\n[include]\n\tpath = ${quote(routesIncludePath())}\n`,
+      `\n[include]\n\tpath = ${quote(gitPath(routesIncludePath()))}\n`,
       { mode: 0o600 },
     );
   }

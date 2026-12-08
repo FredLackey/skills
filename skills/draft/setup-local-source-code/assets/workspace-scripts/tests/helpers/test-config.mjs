@@ -11,11 +11,12 @@ export function testConfig(root) {
     gitEmail: `${login}@example.test`,
     sshHost: `${login}.${host}`,
     sshHostAliases: [],
-    sshKeyPath: path.join(root, 'keys', `id_${login}`),
+    sshKeyPath: path.join(root, 'keys', `id_${login}`).replaceAll('\\', '/'),
   });
   return {
     version: 2,
-    sourceRoot: root,
+    // Configuration paths use forward slashes on every platform.
+    sourceRoot: root.replaceAll('\\', '/'),
     machineName: 'Engineering Test Station',
     settings: { commitAndPush: false },
     hosts: {
@@ -71,5 +72,12 @@ export function installTestConfig(root, config = testConfig(root)) {
   for (const key of Object.keys(env))
     if (/^GIT_(AUTHOR|COMMITTER|CONFIG_(COUNT|KEY_|VALUE_))/.test(key))
       delete env[key];
+  // Windows spells it Path; give tests one PATH key to read and extend.
+  if (process.platform === 'win32') {
+    const value = process.env.PATH;
+    for (const key of Object.keys(env))
+      if (key.toUpperCase() === 'PATH') delete env[key];
+    env.PATH = value;
+  }
   return { file, env };
 }

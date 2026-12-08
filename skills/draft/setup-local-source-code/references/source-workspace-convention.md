@@ -88,7 +88,7 @@ SSH configuration is checked using effective `ssh -G` results from a projected c
 
 `wt-create`, `wt-sync`, `wt-route`, `wt-list`, `wt-status`, `wt-open`, `wt-remove`, `wt-prune`, `wt-audit-paths`, `wt-enforce-signing`, `wt-identity`, and `wt-pr-create` share the external configuration. Each accepts `--help`. `--host` resolves ambiguous owner routes; no host gets an implicit preference. `host-accounts` is the shared account/registration interface in the skill's scripts.
 
-`clone-mine` scans routed owners and clones only repositories with authored commits. `clone-all` bypasses authorship only when the user explicitly requests that scope. Existing clones are preserved; unrouted owners are skipped. Both commands cover all configured accounts and accept host/profile scoping.
+`clone-mine` and `clone-all` run only when the user asks for bulk cloning; setup never runs them. `clone-mine` scans routed owners and clones only repositories with authored commits. `clone-all` bypasses authorship only when the user explicitly requests that scope. Existing clones are preserved; unrouted owners are skipped. Both commands cover all configured accounts and accept host/profile scoping.
 
 `wt-pr-create` performs local preflight before authentication/push, reads bodies from files, pushes only ticket branches, then creates/reuses requests through the common API contract. It never fetches or merges. Dry-run performs no API requests or network mutation. Draft capability is handled internally, preserving the same command surface.
 

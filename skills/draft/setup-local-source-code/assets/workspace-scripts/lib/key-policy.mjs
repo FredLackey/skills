@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 
 export function validateKeyPath(value, { publicKey = false } = {}) {
-  if (typeof value !== 'string' || /[\x00-\x1f\x7f"\\]/.test(value))
+  // Backslash is the path separator on Windows; elsewhere it is never valid here.
+  const unsafe =
+    process.platform === 'win32' ? /[\x00-\x1f\x7f"]/ : /[\x00-\x1f\x7f"\\]/;
+  if (typeof value !== 'string' || unsafe.test(value))
     throw new Error('Invalid SSH key path.');
   const name = path.basename(value);
   const pattern = publicKey

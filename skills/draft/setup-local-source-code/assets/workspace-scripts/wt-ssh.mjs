@@ -38,8 +38,13 @@ try {
     encoding: 'utf8',
   });
   if (projected.status !== 0)
-    throw new Error('Native SSH configuration cannot be resolved.');
-  const lines = projected.stdout.split('\n').map((line) => line.split(/ +/));
+    throw new Error(
+      `Native SSH configuration cannot be resolved.${projected.stderr ? ` ${projected.stderr.trim()}` : ''}`,
+    );
+  // Windows OpenSSH ends lines with CRLF.
+  const lines = projected.stdout
+    .split(/\r?\n/)
+    .map((line) => line.split(/ +/));
   const get = (key) =>
     lines.filter(([k]) => k === key).map(([, ...v]) => v.join(' '));
   const canonicalKey = (value) => {
