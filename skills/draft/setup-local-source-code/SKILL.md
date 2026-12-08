@@ -49,6 +49,8 @@ After migrating configuration and installing helpers, separately apply reviewed 
 - Verify actual SSH-signed commits and tags for multiple identities in disposable repositories outside the workspace and in linked worktrees. Check identity, signature type, intended signer and local verification separately.
 - Check canonical SSH, explicit-port SSH, approved HTTPS and alias URLs, mixed casing, exact repository exceptions, unknown owners, missing keys, mixed remotes, and remote-less initial commits. Verify explicit binding restores the intended behavior.
 - Confirm registration titles, proper machine names, registration dates, idempotency and both supported registration types. Never claim a remote supports an operation it does not expose.
-- Run the enforcer again and resolve remaining drift. Exercise `wt-pr-create.mjs --dry-run` without credentials, pushes or API calls. Preserve the authored-commit filter in `clone-mine`; use `clone-all` only when explicitly asked to include repositories never contributed to.
+- Run the enforcer again and resolve remaining drift. Exercise `wt-pr-create.mjs --dry-run` without credentials, pushes or API calls.
+
+Setup and verification never clone repositories. Do not run, offer to run, or list `clone-mine` or `clone-all` as a setup step; they run only when the user asks for bulk cloning.
 
 Git settings can be explicitly overridden. Unbypassable acceptance of SSH-only signatures and approved signers requires repository-side validation; generic signed-commit rules alone do not establish those properties. Do not change hosting rules without authorization.
