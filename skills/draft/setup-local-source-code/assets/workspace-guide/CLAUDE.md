@@ -92,18 +92,30 @@ different hosts; never reuse the wrong clone.
 
 ## Rules
 
-- **Direct clones and repository work are allowed.** Clone specifically requested
-  repositories using the routed account's SSH alias. Work may happen in that
-  checkout; a ticket or worktree is optional. Preserve existing work.
-- **Ticket worktrees are optional isolation.** A ticket folder is a grouping
-  directory; each repository has its own worktree subfolder on the exact ticket
-  branch. `wt-create.mjs` is a convenience, not a mandatory cloning route.
+- **Primary clones are left alone and kept up to date.** Clone specifically
+  requested repositories into `repos/{owner}/{repo}` using the routed account's
+  SSH alias. Agents may read, search and research there, and `wt-sync.mjs`
+  keeps them current. Never change anything in a primary clone: no edits,
+  staging, commits, branch switches, stashes, resets or checkouts. If one is
+  found on another branch or with uncommitted changes, leave it as it is and
+  tell the user. Changing a primary clone's branch can strand or lose another
+  session's uncommitted work.
+- **Every change to a repository happens in a worktree.** Before an agent
+  modifies a repository, it creates a worktree at
+  `trees/{client-or-project}/{slug}/{repo}`: the slug folder is the parent
+  for that piece of work, and each repository the work touches gets its own
+  subfolder inside it. Use `wt-create.mjs`, which branches as the slug. When
+  the repository's own guide requires another branch name (for example
+  `feature/{slug}`), create the worktree in the same place with
+  `git -C repos/{owner}/{repo} worktree add -b {branch}
+  ../../../trees/{client-or-project}/{slug}/{repo} origin/{default branch}`.
+  Only looking and research need no worktree.
 - **Local-only projects** live directly in `local/{kebab-case-slug}/` with no Git
   repository, commits, or publication unless that intent explicitly changes.
 - **Research reads, it doesn't change.** Research may read code in primary
   clones (cloning directly first if needed) and writes only under
-  `research/`. Running or changing code is development and may use a direct checkout or an
-  optional worktree. Research does not require a worktree.
+  `research/`. Running or changing code is development and happens in a
+  worktree. Research does not require a worktree.
 - **`scripts/` holds only the skill's helpers.** Personal tools belong elsewhere,
   such as `~/.local/bin`.
 - **Preserve before risky repairs.** Before deleting, renaming, or rewriting a
@@ -203,7 +215,7 @@ scope; they do not authorize bypassing the filter.
 - Skipped repositories are expected results, not missing work.
 
 The bulk filter does not restrict direct cloning of one specifically requested
-repository. Use `wt-create.mjs` when a task worktree is useful.
+repository. Changing it still happens in a worktree.
 
 ## Path casing
 
@@ -243,6 +255,6 @@ research/
 
 Maintain helpers and shared guidance through `setup-local-source-code`, then
 apply reviewed updates. Explicit local guide corrections are allowed and must
-be preserved; never restore superseded restrictions on direct clones or optional
-worktrees. Update mode never changes the external configuration. Incompatible
+be preserved, but none may make worktrees optional again or allow changes in a
+primary clone. Update mode never changes the external configuration. Incompatible
 configuration requires a preserved full migration before helper deployment.

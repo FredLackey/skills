@@ -562,6 +562,20 @@ export function withWorkspaceLock(action) {
   }
 }
 
+/**
+ * Checks that a folder is a registered worktree of a primary clone, at the
+ * top of its checkout, and (when a branch is given) on that exact branch.
+ *
+ * @param {string} worktreeDir The worktree folder to check.
+ * @param {string} repoDir The primary clone the worktree must belong to.
+ * @param {string} [branch] The branch the worktree must be on. Leave it out
+ *   to accept any branch, for callers such as removal that only need to know
+ *   the folder is a managed worktree (a repository may require branch names
+ *   such as `feature/{slug}` that differ from the slug folder's name).
+ * @returns {void}
+ * @throws {Error} When the folder is not that primary's registered worktree,
+ *   or is on another branch than the one required.
+ */
 export function validateWorktree(worktreeDir, repoDir, branch) {
   const root = git(['rev-parse', '--show-toplevel'], { cwd: worktreeDir });
   const common = getPrimaryRepoDirFromWorktree(worktreeDir);
@@ -569,11 +583,12 @@ export function validateWorktree(worktreeDir, repoDir, branch) {
     fs.realpathSync(root) !== fs.realpathSync(worktreeDir) ||
     !common ||
     fs.realpathSync(common) !== fs.realpathSync(repoDir) ||
-    getCurrentBranch(worktreeDir) !== branch ||
+    (branch !== undefined && getCurrentBranch(worktreeDir) !== branch) ||
     !getRegisteredWorktreePaths(repoDir).has(path.resolve(worktreeDir))
   ) {
+    const want = branch === undefined ? '' : ` on branch ${branch}`;
     throw new Error(
-      `Existing path is not the requested registered worktree on branch ${branch}: ${worktreeDir}`,
+      `Existing path is not the requested registered worktree${want}: ${worktreeDir}`,
     );
   }
 }
@@ -632,7 +647,18 @@ export function reportCaseCollisions() {
     console.error(`Case collision:\n${group.join('\n')}`);
 }
 
-/** Validate primary ownership through metadata before a worktree mutation. */
+/**
+ * Checks, before a worktree is removed or changed, that it belongs to a
+ * managed primary clone under repos/{owner}/{repo} (found from the clone's
+ * remote) and is registered with it. Any branch is accepted: the slug folder
+ * names the work, not the branch, which a repository's own guide may set
+ * (for example `feature/{slug}`).
+ *
+ * @param {string} worktreeDir The worktree folder.
+ * @returns {string} The managed primary clone's path.
+ * @throws {Error} When the folder is not a registered worktree of a managed
+ *   primary clone.
+ */
 export function validateManagedWorktree(worktreeDir) {
   const primary = getPrimaryRepoDirFromWorktree(worktreeDir);
   if (!primary) throw new Error(`Not a managed worktree: ${worktreeDir}`);
@@ -643,10 +669,6 @@ export function validateManagedWorktree(worktreeDir) {
     git(['config', '--get', 'remote.origin.url'], { cwd: primary }),
   );
   const resolved = repoPath(metadata.org, metadata.repo, metadata.host);
-  validateWorktree(
-    worktreeDir,
-    resolved,
-    path.basename(path.dirname(worktreeDir)),
-  );
+  validateWorktree(worktreeDir, resolved);
   return resolved;
 }
