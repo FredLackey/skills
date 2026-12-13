@@ -10,6 +10,6 @@ SSH commit/tag signing is globally enabled. Missing identity/key stops the opera
 
 Account/API differences are internal protocol capabilities. One workflow handles all accounts without a preferred service, separate provider areas, or service-specific instructions. Tokens remain in account-scoped external files; native Git/SSH works without API credentials.
 
-Direct primary work and optional worktrees are both valid. Case ambiguity, host/path collisions and unsafe replacements stop rather than guessing. Quarantine preserves configuration and working state before risky migrations. Tests use disposable keys and repositories to prove signatures and selection, not merely inspect generated text.
+Worktrees are required for every change and primary clones stay untouched, so one session can never switch a branch or discard work under another session's uncommitted changes. Case ambiguity, host/path collisions and unsafe replacements stop rather than guessing. Quarantine preserves configuration and working state before risky migrations. Tests use disposable keys and repositories to prove signatures and selection, not merely inspect generated text.
 
 Local configuration supplies reliable defaults rather than an unbypassable security boundary. Repository-side checks are required when accepted history must exclude unsigned commits, other signature formats or unexpected signers.
