@@ -9,6 +9,9 @@
 // through it. --delete-branch additionally deletes the local branch with
 // `git branch -d` (never -D) after a successful worktree removal — another
 // safety rail: an unmerged branch is reported, not force-deleted.
+// The worktree may be on any branch (the slug folder names the work; a
+// repository may require a branch such as feature/{slug}); it must be a
+// registered worktree of a managed primary clone.
 //
 // See the workspace AGENTS.md generated during setup for the full design.
 
