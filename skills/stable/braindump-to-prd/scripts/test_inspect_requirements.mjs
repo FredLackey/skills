@@ -1,16 +1,47 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   findAnsweredQuestions,
   findPendingAnswers,
   inspectProject,
 } from "./inspect_requirements.mjs";
+
+test("prints the same inspection through a linked skill folder and the original folder", () => {
+  withTemporaryDirectory((projectRoot) => {
+    writeRequirements(projectRoot, "1. Who can edit?\n\n    **ANSWER**\n    --TBD--\n");
+    const skill = fileURLToPath(new URL("../", import.meta.url));
+    const link = path.join(projectRoot, "linked skill");
+    fs.symlinkSync(skill, link, process.platform === "win32" ? "junction" : "dir");
+
+    const expected = inspectProject(projectRoot);
+    for (const folder of [skill, link]) {
+      const script = path.join(folder, "scripts", "inspect_requirements.mjs");
+      const output = execFileSync(process.execPath, [script, projectRoot], {
+        encoding: "utf8",
+      });
+      assert.ok(output.trim(), `No output from ${script}`);
+      assert.deepEqual(JSON.parse(output), expected);
+    }
+  });
+});
+
+test("importing the inspector does not print a report", () => {
+  const script = new URL("./inspect_requirements.mjs", import.meta.url);
+  const output = execFileSync(
+    process.execPath,
+    ["--input-type=module", "--eval", `import ${JSON.stringify(script.href)}`],
+    { encoding: "utf8" },
+  );
+  assert.equal(output, "");
+});
 
 test("finds each unanswered answer block", () => {
   const contents = `# Product Requirements
