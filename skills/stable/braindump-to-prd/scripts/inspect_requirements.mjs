@@ -108,7 +108,14 @@ function main() {
   console.log(JSON.stringify(inspectProject(projectRoot), null, 2));
 }
 
-const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
-if (invokedPath && import.meta.url === pathToFileURL(invokedPath).href) {
+// Older Node.js versions lack import.meta.main. Resolve the command path
+// because Node.js follows symbolic links when it builds the module URL.
+const invokedPath = process.argv[1];
+const isEntryPoint = import.meta.main ?? (
+  invokedPath &&
+  fs.existsSync(invokedPath) &&
+  import.meta.url === pathToFileURL(fs.realpathSync(invokedPath)).href
+);
+if (isEntryPoint) {
   main();
 }
