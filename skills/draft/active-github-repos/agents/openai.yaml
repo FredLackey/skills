@@ -1,0 +1,7 @@
+interface:
+  display_name: "Active GitHub Repos"
+  short_description: "List the repos I committed to this month"
+  default_prompt: "Use $active-github-repos to list the GitHub repositories I have been working in this month."
+
+policy:
+  allow_implicit_invocation: true

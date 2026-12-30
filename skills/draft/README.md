@@ -84,3 +84,16 @@ self-contained static profile resources.
 
 **Current state:** Initial draft ported from the established research presets.
 See [the skill](easy-reader-terminal/SKILL.md) for its application workflow.
+
+## `active-github-repos`
+
+Lists the GitHub repositories the user committed to in the current month, or a
+named past month, newest first. A script reads GitHub through the GitHub CLI
+and prints the finished report, so the layout, grouping and wording are the
+same every time. The report also names accounts and repositories it could not
+check.
+
+**Current state:** Initial draft. The [output format](active-github-repos/references/output-format.md)
+is documented in full and tested against a complete example. Used so far with
+one GitHub.com login on macOS.
+See [the skill](active-github-repos/SKILL.md) for usage.
