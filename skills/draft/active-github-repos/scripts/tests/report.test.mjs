@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { clockTime, dayKey, daySpan, mondayOf, reportMonth, startOfDay, zoneLabel } from '../lib/dates.mjs';
+import { chooseLogin, LoginChoiceNeeded, UnknownLogin } from '../lib/github.mjs';
 import { renderReport } from '../lib/report.mjs';
 import { exampleActivity } from './example-activity.mjs';
 
@@ -63,6 +64,35 @@ test('uncovered accounts describe their local clones', () => {
   assert.match(ending({ unrefreshed: 0 }), /and all of them have been refreshed since then\.$/);
   assert.match(ending({ clones: 0, newestCommit: null }), /and there are no local clones to check\.$/);
   assert.match(ending({ newestCommit: '2025-11-27T17:00:00Z' }), /after Nov 27, 2025, /);
+});
+
+test('other signed-in logins are named and change the account wording', () => {
+  const account = { label: 'Client', clones: 0, newestCommit: null, unrefreshed: 0 };
+  const text = render({ otherLogins: ['hubot'], uncovered: [account] });
+  assert.match(text, /\*\*Not covered:\*\* Your `hubot` login is also signed in here, but this report used only `octocat`\./);
+  assert.match(text, /in your Client repos\. This report used only your `octocat` login, and/);
+  assert.match(render({ otherLogins: ['hubot', 'mona'] }), /Your `hubot` and `mona` logins are also signed in here/);
+});
+
+test('a single working login needs no confirmation', () => {
+  assert.deepEqual(chooseLogin([{ login: 'octocat', active: true, state: 'success' }]), { login: 'octocat', others: [] });
+});
+
+test('several logins need a choice, and the active one is marked', () => {
+  const accounts = [{ login: 'octocat', active: true, state: 'success' }, { login: 'hubot', active: false, state: 'success' }];
+  assert.throws(() => chooseLogin(accounts), (error) => error instanceof LoginChoiceNeeded
+    && error.message.includes('  hubot\n  octocat (active)'));
+  assert.deepEqual(chooseLogin(accounts, 'octocat'), { login: 'octocat', others: ['hubot'] });
+  assert.deepEqual(chooseLogin(accounts, 'HuBot'), { login: 'hubot', others: ['octocat'] });
+  assert.throws(() => chooseLogin(accounts, 'mona'), UnknownLogin);
+});
+
+test('a broken active login is never replaced without asking', () => {
+  const broken = { login: 'octocat', active: true, state: 'error' };
+  assert.throws(() => chooseLogin([broken, { login: 'hubot', active: false, state: 'success' }]), (error) => (
+    error instanceof LoginChoiceNeeded && error.message.includes('octocat (active; not working, sign in again)')));
+  assert.throws(() => chooseLogin([broken]), /gh auth login/);
+  assert.throws(() => chooseLogin([]), /gh auth login/);
 });
 
 test('dates follow the time zone, including clock changes', () => {

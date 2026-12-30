@@ -10,8 +10,8 @@ and is also the file the tests compare against.
 | Term | Meaning |
 |---|---|
 | Covered month | One calendar month in the report's time zone. The current month ends at the moment the script runs. |
-| The user | Every GitHub login signed in to `gh` on the computer, or the one login behind `GH_TOKEN` or `GITHUB_TOKEN` when either is set. GitHub links commits to a login by email address. |
-| Included repository | Any repository a login can reach, on GitHub.com, where the user has at least one commit in the covered month on any existing branch. A push without such a commit does not count. |
+| The user | One GitHub login: the only one signed in to `gh`, the one the user confirmed when there are several, or the one behind `GH_TOKEN` or `GITHUB_TOKEN` when either is set. GitHub links commits to a login by email address. |
+| Included repository | Any repository that login can reach, on GitHub.com, where the user has at least one commit in the covered month on any existing branch. A push without such a commit does not count. |
 | Last commit | The user's newest commit in the month, on any branch. |
 | Commits | The user's commits in the month on the default branch only, so work is not counted twice. Merge commits count. |
 
@@ -25,7 +25,7 @@ The sections always come in this order, with one blank line between them:
 1. Opening paragraph
 2. Recent table
 3. Earlier list (left out when it would be empty)
-4. **Not covered** (one paragraph per account, left out when there are none)
+4. **Not covered** (one paragraph for unused logins, then one per account, left out when there are none)
 5. **Not read** (left out when every repository was read)
 
 There is no title, and nothing comes before the first section or after the last.
@@ -80,9 +80,18 @@ You committed to {N} GitHub repos in {Month}. The most recent is **`{owner/repo}
 **Not covered:** I can't confirm {Month} work in your {Account} repos. Only your `{login}` login is available here, and the local {Account} clones have no commits after {Mon D}, but {none have | most haven't | some haven't} been refreshed since then.
 ```
 
-- It appears for each GitHub.com account in the source workspace configuration
+When other working logins are signed in, this paragraph comes first:
+
+```text
+**Not covered:** Your `{other}` login is also signed in here, but this report used only `{login}`.
+```
+
+- With several unused logins it reads ``Your `a` and `b` logins are also signed
+  in here``. In the account paragraphs, `Only your ... login is available here`
+  becomes `This report used only your ... login`.
+- An account paragraph appears for each GitHub.com account in the source workspace configuration
   (`$SOURCE_WORKSPACE_CONFIG`, or `~/.config/source-workspace/config.json`)
-  whose login is not available. Without that file, the section never appears.
+  whose login is not signed in. Without that file, the section never appears.
 - A clone counts as refreshed when it was fetched on a later day than the
   newest commit found in the account's clones. "Most" means more than half.
 - When all clones were refreshed, it ends `and all of them have been refreshed

@@ -27,7 +27,7 @@ function lastRefresh(gitFolder) {
 /**
  * Describes each configured github.com account that has no login here.
  *
- * @param {string[]} logins GitHub logins that were read.
+ * @param {string[]} logins Working GitHub logins on this computer, used or not.
  * @param {string} timeZone IANA time zone used to compare days.
  * @returns {import('./report.mjs').UncoveredAccount[]} Accounts in label order; empty without a configuration.
  * @throws {Error} When the configuration exists but is not valid JSON.

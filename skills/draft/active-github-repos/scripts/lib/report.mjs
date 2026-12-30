@@ -41,7 +41,8 @@ const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Sev
  * @typedef {object} Activity
  * @property {string} timeZone IANA time zone used for every date shown.
  * @property {{label: string, firstDay: string, lastDay: string, isCurrent: boolean}} month Result of reportMonth().
- * @property {string[]} logins GitHub logins that were read.
+ * @property {string} login GitHub login the report is for.
+ * @property {string[]} otherLogins Working logins on this computer that were not used.
  * @property {RepoActivity[]} repos Repositories with at least one commit by the user.
  * @property {string[]} unread Repositories GitHub returned an error for.
  * @property {UncoveredAccount[]} uncovered Configured accounts with no login here.
@@ -173,8 +174,9 @@ function earlierSection(activity, repos) {
 
 function uncoveredSection(activity, account) {
   const { label } = account;
-  const logins = activity.logins.map(code);
-  const access = `Only your ${sentenceList(logins)} ${logins.length === 1 ? 'login is' : 'logins are'} available here`;
+  const access = activity.otherLogins.length
+    ? `This report used only your ${code(activity.login)} login`
+    : `Only your ${code(activity.login)} login is available here`;
   let local = 'and there are no local clones to check';
   if (account.clones && account.newestCommit) {
     const newest = dayKey(account.newestCommit, activity.timeZone);
@@ -205,6 +207,11 @@ export function renderReport(activity) {
   const sections = [headline(activity, repos)];
   if (repos.length) sections.push(recentSection(activity, repos.filter(isRecent), recentStart));
   if (earlier.length) sections.push(earlierSection(activity, earlier));
+  if (activity.otherLogins.length) {
+    const others = sentenceList(activity.otherLogins.map(code));
+    sections.push(`**Not covered:** Your ${others} ${activity.otherLogins.length === 1 ? 'login is' : 'logins are'} `
+      + `also signed in here, but this report used only ${code(activity.login)}.`);
+  }
   for (const account of activity.uncovered) sections.push(uncoveredSection(activity, account));
   if (activity.unread.length) {
     sections.push(`**Not read:** GitHub returned an error for ${sentenceList([...activity.unread].sort().map(code))}, `

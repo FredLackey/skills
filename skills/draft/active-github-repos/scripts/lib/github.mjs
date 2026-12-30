@@ -42,39 +42,73 @@ async function graphql(token, query, variables = {}) {
   }
 }
 
+/** Raised when the user must say which GitHub login the report is for. */
+export class LoginChoiceNeeded extends Error {}
+
+/** Raised when the requested login is not signed in on this computer. */
+export class UnknownLogin extends Error {}
+
 /**
- * Finds every GitHub login available on this computer. A GH_TOKEN or
- * GITHUB_TOKEN variable takes over, as it does for gh itself. The active gh
- * account is never switched.
+ * Picks the login to report on. With several to choose from it never guesses.
  *
- * @returns {Promise<{login: string, id: string, token: string|undefined}[]>} At least one login.
- * @throws {Error} When no user login works.
+ * @param {{login: string, active: boolean, state: string}[]} accounts Accounts listed by gh.
+ * @param {string} [requested] Login the user chose, in any letter case.
+ * @returns {{login: string, others: string[]}} The chosen login and the other working ones, in name order.
+ * @throws {LoginChoiceNeeded} When several logins work, or the active one does not, and none was requested.
+ * @throws {UnknownLogin} When the requested login is not a working one.
+ * @throws {Error} When no login works.
  */
-export async function findLogins() {
-  let names = [undefined];
-  if (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) {
-    try {
-      const { hosts } = JSON.parse(await gh(['auth', 'status', '--hostname', HOST, '--json', 'hosts']));
-      names = hosts[HOST].filter((account) => account.state === 'success').map((account) => account.login);
-    } catch {
-      names = [undefined]; // Older gh releases have no JSON output: use the active login.
-    }
+export function chooseLogin(accounts, requested) {
+  const working = accounts.filter((account) => account.state === 'success').map((account) => account.login).sort();
+  const active = accounts.find((account) => account.active)?.login;
+  const list = [...new Set([...working, ...(active ? [active] : [])])].sort().map((login) => {
+    const notes = [login === active && 'active', !working.includes(login) && 'not working, sign in again'].filter(Boolean);
+    return `  ${login}${notes.length ? ` (${notes.join('; ')})` : ''}`;
+  }).join('\n');
+
+  if (!working.length) throw new Error('No working GitHub user login. Run "gh auth login" first.');
+  if (requested) {
+    const login = working.find((name) => name.toLowerCase() === requested.toLowerCase());
+    if (!login) throw new UnknownLogin(`"${requested}" is not a working GitHub login on this computer. Available:\n${list}`);
+    return { login, others: working.filter((name) => name !== login) };
   }
-  const logins = [];
-  for (const name of names.length ? names : [undefined]) {
-    const token = name && (await gh(['auth', 'token', '--hostname', HOST, '--user', name])).trim();
-    let viewer;
-    try {
-      ({ viewer } = await graphql(token, '{ viewer { login id } }'));
-    } catch (error) {
-      throw new Error(`No working GitHub user login. Run "gh auth login" first. (${error.message})`);
-    }
-    logins.push({ ...viewer, token });
+  if (working.length > 1 || (active && active !== working[0])) {
+    throw new LoginChoiceNeeded(`Confirm which GitHub login to report on, then run again with --login NAME:\n${list}`);
   }
-  return logins;
+  return { login: working[0], others: [] };
 }
 
-/** Lists repositories one login can reach that may hold commits in the month. */
+/**
+ * Finds the GitHub login to report on. A GH_TOKEN or GITHUB_TOKEN variable
+ * takes over, as it does for gh itself. The active gh account is never switched.
+ *
+ * @param {string} [requested] Login the user chose.
+ * @returns {Promise<{login: string, id: string, token: string|undefined, others: string[]}>}
+ *   The login, its GitHub ID and token, and the other logins that were not used.
+ * @throws {LoginChoiceNeeded|UnknownLogin|Error} See chooseLogin().
+ */
+export async function findLogin(requested) {
+  let choice = { login: undefined, others: [] };
+  let token;
+  const fromVariable = Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
+  if (!fromVariable) {
+    const { hosts } = JSON.parse(await gh(['auth', 'status', '--hostname', HOST, '--json', 'hosts']));
+    choice = chooseLogin(hosts[HOST] ?? [], requested);
+    token = (await gh(['auth', 'token', '--hostname', HOST, '--user', choice.login])).trim();
+  }
+  let viewer;
+  try {
+    ({ viewer } = await graphql(token, '{ viewer { login id } }'));
+  } catch (error) {
+    throw new Error(`The GitHub login does not work. Run "gh auth login" first. (${error.message})`);
+  }
+  if (fromVariable && requested && requested.toLowerCase() !== viewer.login.toLowerCase()) {
+    throw new UnknownLogin(`GH_TOKEN or GITHUB_TOKEN is set and belongs to "${viewer.login}", so "${requested}" cannot be used. Unset it first.`);
+  }
+  return { ...viewer, token, others: choice.others };
+}
+
+/** Lists repositories the login can reach that may hold commits in the month. */
 async function candidateRepos({ token }, month) {
   const names = [];
   // Newest push first, so stop at the first repository not pushed since the start.
@@ -95,18 +129,17 @@ async function candidateRepos({ token }, month) {
 }
 
 /** Reads one repository; returns null when the user has no commits in the month. */
-async function readRepo(token, name, userIds, month) {
+async function readRepo({ token, id }, name, month) {
   const [owner, repository] = name.split('/');
-  const variables = { owner, name: repository, since: month.start, until: month.end };
-  const mine = userIds.map((id, index) => `mine${index}: history(first: 1, since: $since, until: $until, author: {id: ${JSON.stringify(id)}}) { totalCount nodes { committedDate } }`).join('\n');
+  const variables = { owner, name: repository, since: month.start, until: month.end, id };
+  const mine = 'mine: history(first: 1, since: $since, until: $until, author: {id: $id}) { totalCount nodes { committedDate } }';
   const declare = '$owner: String!, $name: String!, $since: GitTimestamp!, $until: GitTimestamp!, $after: String';
-  const mineIn = (target) => userIds.map((_, index) => target?.[`mine${index}`]).filter(Boolean);
 
   const dates = [];
   let details;
   let after;
   do {
-    const data = await graphql(token, `query(${declare}) { repository(owner: $owner, name: $name) {
+    const data = await graphql(token, `query(${declare}, $id: ID!) { repository(owner: $owner, name: $name) {
       isArchived
       defaultBranchRef { target { ... on Commit { all: history(first: 1, since: $since, until: $until) { totalCount } ${mine} } } }
       refs(refPrefix: "refs/heads/", first: 100, after: $after) {
@@ -116,14 +149,14 @@ async function readRepo(token, name, userIds, month) {
     } }`, { ...variables, after });
     details = data.repository;
     for (const branch of details.refs?.nodes ?? []) {
-      for (const history of mineIn(branch.target)) dates.push(...history.nodes.map((node) => node.committedDate));
+      dates.push(...(branch.target?.mine?.nodes ?? []).map((node) => node.committedDate));
     }
     after = details.refs?.pageInfo.hasNextPage ? details.refs.pageInfo.endCursor : null;
   } while (after);
   if (!dates.length) return null;
 
   const target = details.defaultBranchRef?.target;
-  const commits = mineIn(target).reduce((sum, history) => sum + history.totalCount, 0);
+  const commits = target?.mine?.totalCount ?? 0;
   const others = (target?.all?.totalCount ?? 0) - commits;
   return {
     name,
@@ -131,12 +164,12 @@ async function readRepo(token, name, userIds, month) {
     lastCommit: dates.sort((a, b) => Date.parse(b) - Date.parse(a))[0],
     commits,
     // Who the others are only matters when they outnumber the user.
-    topOther: others > commits ? await topOtherAuthor(token, declare, variables, userIds) : null,
+    topOther: others > commits ? await topOtherAuthor(token, declare, variables) : null,
   };
 }
 
 /** Finds the person, never a bot, with the most default-branch commits besides the user. */
-async function topOtherAuthor(token, declare, variables, userIds) {
+async function topOtherAuthor(token, declare, { id, ...variables }) {
   const people = new Map();
   let after;
   do {
@@ -148,7 +181,7 @@ async function topOtherAuthor(token, declare, variables, userIds) {
     } }`, { ...variables, after });
     const { nodes, pageInfo } = data.repository.defaultBranchRef.target.history;
     for (const { author } of nodes) {
-      if (!author?.name || author.name.endsWith('[bot]') || userIds.includes(author.user?.id)) continue;
+      if (!author?.name || author.name.endsWith('[bot]') || author.user?.id === id) continue;
       people.set(author.name, (people.get(author.name) ?? 0) + 1);
     }
     after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
@@ -158,29 +191,24 @@ async function topOtherAuthor(token, declare, variables, userIds) {
 }
 
 /**
- * Collects the user's commits in one month across every repository the logins
+ * Collects the user's commits in one month across every repository the login
  * can reach.
  *
- * @param {{login: string, id: string, token: string|undefined}[]} logins Result of findLogins().
+ * @param {{id: string, token: string|undefined}} login Result of findLogin().
  * @param {{start: string, end: string}} month Covered instants in ISO 8601.
  * @returns {Promise<{repos: import('./report.mjs').RepoActivity[], unread: string[]}>}
  *   Repositories with commits, and the names of any that could not be read.
  * @throws {Error} When the list of repositories itself cannot be read.
  */
-export async function collectActivity(logins, month) {
-  const queue = new Map(); // name -> token of the first login that can reach it
-  for (const login of logins) {
-    for (const name of await candidateRepos(login, month)) if (!queue.has(name)) queue.set(name, login.token);
-  }
-  const waiting = [...queue];
-  const userIds = logins.map((login) => login.id);
+export async function collectActivity(login, month) {
+  const waiting = [...new Set(await candidateRepos(login, month))];
   const repos = [];
   const unread = [];
   await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, async () => {
     while (waiting.length) {
-      const [name, token] = waiting.shift();
+      const name = waiting.shift();
       try {
-        const repo = await readRepo(token, name, userIds, month);
+        const repo = await readRepo(login, name, month);
         if (repo) repos.push(repo);
       } catch {
         unread.push(name);
