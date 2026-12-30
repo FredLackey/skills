@@ -30,22 +30,11 @@ const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Sev
  */
 
 /**
- * @typedef {object} UncoveredAccount
- * @property {string} label The account's name in the workspace configuration.
- * @property {number} clones Local clones that belong to the account.
- * @property {string|null} newestCommit Newest commit in those clones (ISO 8601).
- * @property {number} unrefreshed Clones not fetched on a later day than that commit.
- */
-
-/**
  * @typedef {object} Activity
  * @property {string} timeZone IANA time zone used for every date shown.
  * @property {{label: string, firstDay: string, lastDay: string, isCurrent: boolean}} month Result of reportMonth().
- * @property {string} login GitHub login the report is for.
- * @property {string[]} otherLogins Working logins on this computer that were not used.
  * @property {RepoActivity[]} repos Repositories with at least one commit by the user.
  * @property {string[]} unread Repositories GitHub returned an error for.
- * @property {UncoveredAccount[]} uncovered Configured accounts with no login here.
  */
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -172,24 +161,6 @@ function earlierSection(activity, repos) {
   return lines.join('\n');
 }
 
-function uncoveredSection(activity, account) {
-  const { label } = account;
-  const access = activity.otherLogins.length
-    ? `This report used only your ${code(activity.login)} login`
-    : `Only your ${code(activity.login)} login is available here`;
-  let local = 'and there are no local clones to check';
-  if (account.clones && account.newestCommit) {
-    const newest = dayKey(account.newestCommit, activity.timeZone);
-    let refreshed = 'and all of them have been refreshed since then';
-    if (account.unrefreshed === account.clones) refreshed = 'but none have been refreshed since then';
-    else if (account.unrefreshed * 2 > account.clones) refreshed = "but most haven't been refreshed since then";
-    else if (account.unrefreshed) refreshed = "but some haven't been refreshed since then";
-    const year = newest.slice(0, 4) === activity.month.lastDay.slice(0, 4) ? '' : `, ${newest.slice(0, 4)}`;
-    local = `and the local ${label} clones have no commits after ${shortDay(newest)}${year}, ${refreshed}`;
-  }
-  return `**Not covered:** I can't confirm ${activity.month.label} work in your ${label} repos. ${access}, ${local}.`;
-}
-
 /**
  * Writes the finished report.
  *
@@ -207,12 +178,6 @@ export function renderReport(activity) {
   const sections = [headline(activity, repos)];
   if (repos.length) sections.push(recentSection(activity, repos.filter(isRecent), recentStart));
   if (earlier.length) sections.push(earlierSection(activity, earlier));
-  if (activity.otherLogins.length) {
-    const others = sentenceList(activity.otherLogins.map(code));
-    sections.push(`**Not covered:** Your ${others} ${activity.otherLogins.length === 1 ? 'login is' : 'logins are'} `
-      + `also signed in here, but this report used only ${code(activity.login)}.`);
-  }
-  for (const account of activity.uncovered) sections.push(uncoveredSection(activity, account));
   if (activity.unread.length) {
     sections.push(`**Not read:** GitHub returned an error for ${sentenceList([...activity.unread].sort().map(code))}, `
       + 'so work there may be missing above.');

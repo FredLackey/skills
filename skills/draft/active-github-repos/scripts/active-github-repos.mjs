@@ -6,7 +6,6 @@ import { parseArgs } from 'node:util';
 import { reportMonth, zoneLabel } from './lib/dates.mjs';
 import { collectActivity, findLogin, LoginChoiceNeeded, UnknownLogin } from './lib/github.mjs';
 import { renderReport } from './lib/report.mjs';
-import { findUncoveredAccounts } from './lib/workspace.mjs';
 
 const help = `Usage: active-github-repos.mjs [--login NAME] [--month YYYY-MM] [--timezone ZONE]
 
@@ -49,10 +48,7 @@ if (options.help) {
   try {
     const login = await findLogin(options.login);
     const { repos, unread } = await collectActivity(login, month);
-    const uncovered = findUncoveredAccounts([login.login, ...login.others], options.timezone);
-    process.stdout.write(renderReport({
-      timeZone: options.timezone, month, login: login.login, otherLogins: login.others, repos, unread, uncovered,
-    }));
+    process.stdout.write(renderReport({ timeZone: options.timezone, month, repos, unread }));
   } catch (error) {
     if (error instanceof LoginChoiceNeeded) {
       process.stderr.write(`${error.message}\n`);

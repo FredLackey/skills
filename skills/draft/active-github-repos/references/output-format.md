@@ -25,8 +25,10 @@ The sections always come in this order, with one blank line between them:
 1. Opening paragraph
 2. Recent table
 3. Earlier list (left out when it would be empty)
-4. **Not covered** (one paragraph for unused logins, then one per account, left out when there are none)
-5. **Not read** (left out when every repository was read)
+4. **Not read** (left out when every repository was read)
+
+The report is about one login only. It never mentions other accounts, whether or
+not they are signed in or configured on the computer.
 
 There is no title, and nothing comes before the first section or after the last.
 
@@ -74,30 +76,7 @@ You committed to {N} GitHub repos in {Month}. The most recent is **`{owner/repo}
   group, not the edges of the week. One day is shown as `Dec 7`.
 - One repository per line, newest first, without dates or counts.
 
-### 4. Not Covered
-
-```text
-**Not covered:** I can't confirm {Month} work in your {Account} repos. Only your `{login}` login is available here, and the local {Account} clones have no commits after {Mon D}, but {none have | most haven't | some haven't} been refreshed since then.
-```
-
-When other working logins are signed in, this paragraph comes first:
-
-```text
-**Not covered:** Your `{other}` login is also signed in here, but this report used only `{login}`.
-```
-
-- With several unused logins it reads ``Your `a` and `b` logins are also signed
-  in here``. In the account paragraphs, `Only your ... login is available here`
-  becomes `This report used only your ... login`.
-- An account paragraph appears for each GitHub.com account in the source workspace configuration
-  (`$SOURCE_WORKSPACE_CONFIG`, or `~/.config/source-workspace/config.json`)
-  whose login is not signed in. Without that file, the section never appears.
-- A clone counts as refreshed when it was fetched on a later day than the
-  newest commit found in the account's clones. "Most" means more than half.
-- When all clones were refreshed, it ends `and all of them have been refreshed
-  since then.` With no clones, it ends `and there are no local clones to check.`
-
-### 5. Not Read
+### 4. Not Read
 
 ```text
 **Not read:** GitHub returned an error for `{owner/repo}`, so work there may be missing above.

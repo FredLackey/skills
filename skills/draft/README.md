@@ -91,8 +91,7 @@ Lists the GitHub repositories the user committed to in the current month, or a
 named past month, newest first. A script reads GitHub through the GitHub CLI
 and prints the finished report, so the layout, grouping and wording are the
 same every time. When several GitHub logins are signed in, the agent confirms
-which one to use first. The report also names accounts and repositories it could not
-check.
+which one to use first. The report covers that login only.
 
 **Current state:** Initial draft. The [output format](active-github-repos/references/output-format.md)
 is documented in full and tested against a complete example. Used so far with

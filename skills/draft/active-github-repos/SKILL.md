@@ -59,8 +59,9 @@ every time.
    as printed**, as Markdown and not inside a code block.
    - Do not reword, reorder, shorten, round, merge or re-sort anything.
    - Do not add an introduction, a summary, commentary or a closing offer.
-   - Keep the **Not covered** and **Not read** paragraphs. They tell the user
-     what the report could not see.
+   - Keep the **Not read** paragraph when there is one. It names repositories
+     GitHub returned an error for.
+   - Do not mention accounts the report does not cover.
    - If the user also asked something else, answer it after the report.
 
 4. For any other exit code, there is no report. Tell the user what the
