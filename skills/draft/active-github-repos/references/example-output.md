@@ -23,6 +23,4 @@ You committed to 21 GitHub repos in December. The most recent is **`acme/billing
   - `octocat/calendar-alarm` (archived)
   - Five with only 1-3 commits each: `spike-chat`, `spike-search`, `skills-lab`, `shotter` and `agent-notes`
 
-**Not covered:** I can't confirm December work in your Client repos. Only your `octocat` login is available here, and the local Client clones have no commits after Nov 27, but most haven't been refreshed since then.
-
 **Not read:** GitHub returned an error for `acme/legacy-api`, so work there may be missing above.

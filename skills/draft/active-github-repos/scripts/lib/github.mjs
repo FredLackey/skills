@@ -53,7 +53,7 @@ export class UnknownLogin extends Error {}
  *
  * @param {{login: string, active: boolean, state: string}[]} accounts Accounts listed by gh.
  * @param {string} [requested] Login the user chose, in any letter case.
- * @returns {{login: string, others: string[]}} The chosen login and the other working ones, in name order.
+ * @returns {string} The chosen login.
  * @throws {LoginChoiceNeeded} When several logins work, or the active one does not, and none was requested.
  * @throws {UnknownLogin} When the requested login is not a working one.
  * @throws {Error} When no login works.
@@ -70,12 +70,12 @@ export function chooseLogin(accounts, requested) {
   if (requested) {
     const login = working.find((name) => name.toLowerCase() === requested.toLowerCase());
     if (!login) throw new UnknownLogin(`"${requested}" is not a working GitHub login on this computer. Available:\n${list}`);
-    return { login, others: working.filter((name) => name !== login) };
+    return login;
   }
   if (working.length > 1 || (active && active !== working[0])) {
     throw new LoginChoiceNeeded(`Confirm which GitHub login to report on, then run again with --login NAME:\n${list}`);
   }
-  return { login: working[0], others: [] };
+  return working[0];
 }
 
 /**
@@ -83,18 +83,16 @@ export function chooseLogin(accounts, requested) {
  * takes over, as it does for gh itself. The active gh account is never switched.
  *
  * @param {string} [requested] Login the user chose.
- * @returns {Promise<{login: string, id: string, token: string|undefined, others: string[]}>}
- *   The login, its GitHub ID and token, and the other logins that were not used.
+ * @returns {Promise<{login: string, id: string, token: string|undefined}>} The login, its GitHub ID and token.
  * @throws {LoginChoiceNeeded|UnknownLogin|Error} See chooseLogin().
  */
 export async function findLogin(requested) {
-  let choice = { login: undefined, others: [] };
   let token;
   const fromVariable = Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
   if (!fromVariable) {
     const { hosts } = JSON.parse(await gh(['auth', 'status', '--hostname', HOST, '--json', 'hosts']));
-    choice = chooseLogin(hosts[HOST] ?? [], requested);
-    token = (await gh(['auth', 'token', '--hostname', HOST, '--user', choice.login])).trim();
+    const login = chooseLogin(hosts[HOST] ?? [], requested);
+    token = (await gh(['auth', 'token', '--hostname', HOST, '--user', login])).trim();
   }
   let viewer;
   try {
@@ -105,7 +103,7 @@ export async function findLogin(requested) {
   if (fromVariable && requested && requested.toLowerCase() !== viewer.login.toLowerCase()) {
     throw new UnknownLogin(`GH_TOKEN or GITHUB_TOKEN is set and belongs to "${viewer.login}", so "${requested}" cannot be used. Unset it first.`);
   }
-  return { ...viewer, token, others: choice.others };
+  return { ...viewer, token };
 }
 
 /** Lists repositories the login can reach that may hold commits in the month. */

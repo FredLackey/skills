@@ -12,8 +12,6 @@ const repo = (name, lastCommit, commits, extra = {}) => ({ name, lastCommit, com
 export const exampleActivity = {
   timeZone,
   month: reportMonth(new Date('2026-12-30T15:00:00Z'), timeZone),
-  login: 'octocat',
-  otherLogins: [],
   repos: [
     // Recent: ordinary, archived, branch-only, and a family of five.
     repo('acme/billing-service', '2026-12-30T09:59:59Z', 31),
@@ -38,5 +36,4 @@ export const exampleActivity = {
     repo('octocat/shotter', '2026-12-05T13:28:14Z', 1),
   ],
   unread: ['acme/legacy-api'],
-  uncovered: [{ label: 'Client', clones: 10, newestCommit: '2026-11-27T17:00:00Z', unrefreshed: 8 }],
 };

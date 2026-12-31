@@ -9,7 +9,7 @@ import { exampleActivity } from './example-activity.mjs';
 
 const timeZone = 'America/New_York';
 const repo = (name, lastCommit, commits = 10, extra = {}) => ({ name, lastCommit, commits, archived: false, topOther: null, ...extra });
-const render = (changes) => renderReport({ ...exampleActivity, unread: [], uncovered: [], ...changes });
+const render = (changes) => renderReport({ ...exampleActivity, unread: [], ...changes });
 
 test('the example activity renders the documented example exactly', () => {
   const expected = readFileSync(new URL('../../references/example-output.md', import.meta.url), 'utf8');
@@ -56,34 +56,20 @@ test('siblings are also grouped in the earlier list', () => {
   assert.match(render({ repos }), /- \*\*Dec 10:\*\*\n {2}- `acme\/relay-\*` \(5 repos\)\n$/);
 });
 
-test('uncovered accounts describe their local clones', () => {
-  const account = { label: 'Client', clones: 4, newestCommit: '2026-11-27T17:00:00Z', unrefreshed: 4 };
-  const ending = (changes) => render({ uncovered: [{ ...account, ...changes }] }).trimEnd().split('\n').at(-1);
-  assert.match(ending({}), /after Nov 27, but none have been refreshed since then\.$/);
-  assert.match(ending({ unrefreshed: 2 }), /but some haven't been refreshed since then\.$/);
-  assert.match(ending({ unrefreshed: 0 }), /and all of them have been refreshed since then\.$/);
-  assert.match(ending({ clones: 0, newestCommit: null }), /and there are no local clones to check\.$/);
-  assert.match(ending({ newestCommit: '2025-11-27T17:00:00Z' }), /after Nov 27, 2025, /);
-});
-
-test('other signed-in logins are named and change the account wording', () => {
-  const account = { label: 'Client', clones: 0, newestCommit: null, unrefreshed: 0 };
-  const text = render({ otherLogins: ['hubot'], uncovered: [account] });
-  assert.match(text, /\*\*Not covered:\*\* Your `hubot` login is also signed in here, but this report used only `octocat`\./);
-  assert.match(text, /in your Client repos\. This report used only your `octocat` login, and/);
-  assert.match(render({ otherLogins: ['hubot', 'mona'] }), /Your `hubot` and `mona` logins are also signed in here/);
+test('a report with nothing unread ends with the repositories', () => {
+  assert.doesNotMatch(render({}), /Not covered|Not read/);
 });
 
 test('a single working login needs no confirmation', () => {
-  assert.deepEqual(chooseLogin([{ login: 'octocat', active: true, state: 'success' }]), { login: 'octocat', others: [] });
+  assert.equal(chooseLogin([{ login: 'octocat', active: true, state: 'success' }]), 'octocat');
 });
 
 test('several logins need a choice, and the active one is marked', () => {
   const accounts = [{ login: 'octocat', active: true, state: 'success' }, { login: 'hubot', active: false, state: 'success' }];
   assert.throws(() => chooseLogin(accounts), (error) => error instanceof LoginChoiceNeeded
     && error.message.includes('  hubot\n  octocat (active)'));
-  assert.deepEqual(chooseLogin(accounts, 'octocat'), { login: 'octocat', others: ['hubot'] });
-  assert.deepEqual(chooseLogin(accounts, 'HuBot'), { login: 'hubot', others: ['octocat'] });
+  assert.equal(chooseLogin(accounts, 'octocat'), 'octocat');
+  assert.equal(chooseLogin(accounts, 'HuBot'), 'hubot');
   assert.throws(() => chooseLogin(accounts, 'mona'), UnknownLogin);
 });
 
